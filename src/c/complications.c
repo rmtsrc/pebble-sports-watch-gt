@@ -1,0 +1,135 @@
+#include "complications.h"
+
+#include <stdio.h>
+
+#include "settings.h"
+#include "weather.h"
+
+static const char *k_day_names[7] = {"SUN", "MON", "TUE", "WED",
+                                     "THU", "FRI", "SAT"};
+
+static void step_text(char *buffer, size_t size) {
+  int steps = (int)health_service_sum_today(HealthMetricStepCount);
+  if (steps >= 1000) {
+    int whole = steps / 1000;
+    int tenth = (steps % 1000) / 100;
+    snprintf(buffer, size, "STEP %d.%dK", whole, tenth);
+  } else {
+    snprintf(buffer, size, "STEP %d", steps);
+  }
+}
+
+static void distance_text(char *buffer, size_t size) {
+  int meters = (int)health_service_sum_today(HealthMetricWalkedDistanceMeters);
+  if (g_settings.celsius) {
+    if (meters >= 10000) {
+      snprintf(buffer, size, "DIS %dKM", meters / 1000);
+    } else {
+      snprintf(buffer, size, "DIS %d.%dKM", meters / 1000,
+               (meters % 1000) / 100);
+    }
+  } else {
+    int tenths = (meters * 10 + 804) / 1609;
+    if (tenths >= 100) {
+      snprintf(buffer, size, "DIS %dMI", (tenths + 5) / 10);
+    } else {
+      snprintf(buffer, size, "DIS %d.%dMI", tenths / 10, tenths % 10);
+    }
+  }
+}
+
+void complication_build_text(uint8_t type, char *buffer, size_t size,
+                             struct tm *now) {
+  if (!buffer || size == 0) {
+    return;
+  }
+  buffer[0] = '\0';
+
+  switch (type) {
+    case COMP_BATTERY: {
+      BatteryChargeState state = battery_state_service_peek();
+      snprintf(buffer, size, "%s %d%%",
+               state.is_charging ? "CHG" : "BAT", state.charge_percent);
+      break;
+    }
+    case COMP_STEPS:
+      step_text(buffer, size);
+      break;
+    case COMP_WEATHER_HL:
+      if (g_weather.valid) {
+        snprintf(buffer, size, "H%d L%d %d%%", weather_high(),
+                 weather_low(), (int)g_weather.precip);
+      } else {
+        snprintf(buffer, size, "H-- L-- --%%");
+      }
+      break;
+    case COMP_WIND: {
+      char dir[4];
+      char speed[12];
+      weather_format_wind_direction(dir, sizeof(dir));
+      weather_format_wind(speed, sizeof(speed));
+      snprintf(buffer, size, "%s %s", dir, speed);
+      break;
+    }
+    case COMP_SUN:
+      weather_format_sun(buffer, size, now);
+      break;
+    case COMP_DATE: {
+      int wday = now->tm_wday;
+      if (wday < 0 || wday > 6) {
+        wday = 0;
+      }
+      snprintf(buffer, size, "%s %d", k_day_names[wday], now->tm_mday);
+      break;
+    }
+    case COMP_DAY: {
+      int wday = now->tm_wday;
+      if (wday < 0 || wday > 6) {
+        wday = 0;
+      }
+      snprintf(buffer, size, "%s", k_day_names[wday]);
+      break;
+    }
+    case COMP_TEMP:
+      if (g_weather.valid) {
+        weather_format_temp(buffer, size, g_weather.temp_c);
+      } else {
+        snprintf(buffer, size, "--^C");
+      }
+      break;
+    case COMP_WEATHER:
+      if (g_weather.valid) {
+        char temp[12];
+        weather_format_temp(temp, sizeof(temp), g_weather.temp_c);
+        snprintf(buffer, size, "%s %s", weather_condition_text(), temp);
+      } else {
+        snprintf(buffer, size, "--");
+      }
+      break;
+    case COMP_CONDITION:
+      snprintf(buffer, size, "%s", weather_condition_text());
+      break;
+    case COMP_DISTANCE:
+      distance_text(buffer, size);
+      break;
+    case COMP_CALORIES:
+      snprintf(buffer, size, "CAL %d",
+               (int)health_service_sum_today(HealthMetricActiveKCalories));
+      break;
+    case COMP_ACTIVE_MIN:
+      snprintf(buffer, size, "ACT %dM",
+               (int)(health_service_sum_today(HealthMetricActiveSeconds) / 60));
+      break;
+    case COMP_WEEK: {
+      char week[8];
+      if (strftime(week, sizeof(week), "%W", now) == 0) {
+        snprintf(week, sizeof(week), "--");
+      }
+      snprintf(buffer, size, "WK %s", week);
+      break;
+    }
+    case COMP_EMPTY:
+    default:
+      break;
+  }
+}

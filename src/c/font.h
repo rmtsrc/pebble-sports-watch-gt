@@ -1,0 +1,30 @@
+#pragma once
+
+#include <pebble.h>
+
+// Native-size Infocal fonts converted from the original BMFont pages.
+void font_init(void);
+void font_deinit(void);
+
+// Large centre digits, drawn centred on the screen with the ink bottom at
+// baseline_y. Returns the advance width in pixels.
+int font_draw_big(GContext *ctx, const char *text, int baseline_y,
+                    GColor color);
+
+// The triangular hatch glyph from the big font, aligned over the hour text.
+void font_draw_hatch(GContext *ctx, const char *hour_text, int baseline_y);
+
+// Minute digits.
+void font_draw_minutes(GContext *ctx, const char *text, int right_x,
+                         int baseline_y, GColor color);
+
+// Small text (date, weather, centre complications), with the ink bottom at
+// baseline_y. `align_x` is the left/centre/right anchor.
+void font_draw_small(GContext *ctx, const char *text, int align_x,
+                       int baseline_y, GTextAlignment align, GColor color);
+
+// Bezel text using the generated glyph bitmaps. `slot_angle` uses the
+// watchface convention: 0 = 12 o'clock, clockwise.
+void font_draw_arc(GContext *ctx, const char *text, int slot_angle,
+                     GColor color);
+

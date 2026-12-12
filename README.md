@@ -1,0 +1,183 @@
+# Sports Watch GT
+
+A Pebble Round 2 (`gabbro`) watchface based on the Connect IQ
+watchface [Infocal](https://apps.garmin.com/en-US/apps/c97c4e34-55e4-4601-b5c2-45763bc481a2) by [Dam Vu Duy](https://github.com/RyanDam/Infocal).
+
+![Sports Watch GT](screenshots/default.png)
+
+<sub>24-hour, Celsius, default complications</sub>
+
+![Sports Watch GT in 12-hour Fahrenheit mode](screenshots/12h-fahrenheit.png)
+
+<sub>12-hour, Fahrenheit, single-digit hour</sub>
+
+The face keeps Infocal's signature look — huge hatched hour digits, small
+minutes under a red rule, a slim guide ring and curved complications around
+the bezel — while adapting it to the 260 × 260 colour Pebble Round 2 display.
+
+## Features
+
+- **Big hatched hours** in the centre, drawn with the original Rajdhani
+  typeface. A leading zero is shown in 24-hour mode; 12-hour mode uses a
+  single digit (no leading zero) and follows the watch's time-format setting.
+  The hatching is Infocal's own triangular glyph from the original font sheet.
+- **Bold Rajdhani minutes** to the right under a red rule, with the
+  three-letter weekday and day of the month above it.
+- **Phone connection indicator** — a small accent-coloured dot appears
+  centred in the gap between the guide ring and the hours when the watch
+  loses its link to the phone. It disappears again when the phone reconnects.
+- **Quiet Time aware** — while the watch's Quiet Time is active, only the
+  time and weekday/date are shown. The guide ring, hour markers, other
+  complications and weather are hidden, and their data is not refreshed.
+  This cuts redraws and health/battery lookups, reducing battery use while
+  Quiet Time is active.
+- **Current conditions** under the time by default: condition text,
+  temperature, and a drawn weather icon. This centre block can be replaced
+  with any other complication.
+- **Optional complication above the hour** (empty by default).
+- **Five curved, configurable complications** around the bezel. The 2 o'clock
+  gap is used by the weekday/date/minutes block, matching Infocal's digital
+  layout.
+- **Weather + next sun event** from Open-Meteo and SunCalc via PebbleKit JS.
+  The sun complication automatically switches between the next sunrise and
+  the next sunset.
+- **Settings page** for choosing each complication, switching °C/°F,
+  toggling the guide ring and hour hatching, and choosing text, marker/date
+  rule and weather-icon colours from the Pebble OS accent palette. Defaults
+  are white text, red markers/rule and yellow weather icon.
+- The bezel labels use Rajdhani SemiBold glyphs rendered as 8-bit
+  anti-aliased bitmaps and rotated at draw time with Pebble's rotated-bitmap
+  renderer, so they stay legible on the steep side positions. The 12 and 6 o'clock labels stay level in
+  the centre and ease into the bezel curve at their ends; the other four
+  positions follow the curve. The guide ring opens by about 15 px at each
+  red marker and is omitted entirely between 1 and 3 o'clock, matching
+  Infocal's digital layout.
+
+The heart-rate history arc from the original watchface is omitted because the
+Pebble Round 2 has no heart-rate sensor.
+
+## Available complications
+
+Empty, Battery, Steps, High/low + rain chance,
+Wind, Next sun event, Date, Day name, Temperature, Conditions, Distance,
+Calories, Active minutes, Week number, and Weather (conditions + icon).
+
+## Build and run
+
+The project targets the `gabbro` platform and has no external dependencies.
+
+```sh
+cd sports-watch-gt
+pebble build
+pebble install --emulator gabbro
+```
+
+Open the settings page in the emulator with:
+
+```sh
+pebble emu-app-config --emulator gabbro
+```
+
+The settings page is generated locally in PebbleKit JS as a `data:` URI, so
+it works without hosting anything. When `pebble emu-app-config` serves it
+through the emulator's localhost URL, the page uses the supplied
+`return_to` callback so **Save settings** works in a normal browser. In the
+emulator, set a location before launching to let the weather update:
+
+```sh
+pebble emu-set-location 51.5072 -0.1276 --emulator gabbro
+```
+
+## Settings page
+
+<img src="screenshots/settings-preview.jpg" alt="Settings page" width="400">
+
+The preview uses the same Rajdhani faces and the same layout as the watchface,
+including the ring gaps, bold minutes and the above/below centre blocks.
+**Reset to defaults** restores every control to the original layout; press
+**Save settings** afterwards to apply it to the watch.
+
+## How the data gets to the watch
+
+- The phone JS gets the current location, requests Open-Meteo (no API key),
+  and sends current temperature, condition code, daily high/low, rain
+  probability, wind speed/direction, and sunrise/sunset minutes.
+- The watch stores the last weather payload in persistent storage, so the
+  face still has data after a restart while the phone is fetching an update.
+- Tap **Save settings** in the config page to send the complication choices
+  back to the watch over AppMessage.
+
+## Low-power redraws
+
+The face is split into two layers to keep minute ticks cheap:
+
+- A full-screen static layer holds the ring, bezel labels, hatch, hours, date
+  and the above/below complications. It is only redrawn when the hour, the
+  date, or a visible complication value changes.
+- A small transparent layer holds the minute digits. It is the only layer
+  repainted every minute, so a normal minute tick touches under 6% of the
+  screen instead of the whole face.
+
+Complication strings are cached, so incoming weather or health data that does
+not change the visible text leaves the face untouched. During Quiet Time the
+static layer is left alone except when the hour or date changes, and
+complication data is not read or rebuilt. There are no per-second or motion wakeups; the
+tick timer is subscribed to minutes only.
+
+## Project layout
+
+```
+src/c/
+  main.c            app, services, AppMessage, persistence
+  face.c            watchface layout and bezel rendering
+  font.c/.h  Rajdhani fonts, rotated bezel glyphs, hatch bitmap
+  bezel_font_data.h generated bezel glyph metrics/resources
+  complications.c   complication value formatting
+  weather.c/.h      weather/sun state and formatting
+  icons.c/.h        drawn weather icons
+  settings.c/.h     persisted settings and defaults
+src/pkjs/
+  index.js          weather, configuration page plumbing
+  config_page.js    generated settings page
+  suncalc.js        sun times (BSD, Vladimir Agafonkin)
+resources/fonts/source/
+  Rajdhani-SemiBold.ttf  the Rajdhani face used by Infocal
+  OFL.txt                SIL Open Font License
+resources/images/
+  bz_*.png          individual transparent bezel glyphs
+  hatch.png         Infocal's hatch glyph
+tools/
+  gen_bitmap_fonts.py  regenerates bezel glyphs and the hatch bitmap
+```
+
+Regenerate the bezel bitmaps after changing the source sheet:
+
+```sh
+# uses freetype-py from the Pebble SDK's Python environment
+python3 tools/gen_bitmap_fonts.py
+```
+
+## Weather icons
+
+All Open-Meteo/WMO condition codes map to a weather icon:
+
+<img src="screenshots/weather-icons.png" alt="Weather icons" width="400">
+
+**Unknown conditions** — cloud
+
+## Credits
+
+- [**Infocal**](https://github.com/RyanDam/Infocal) by Dam Vu Duy — the original watchface and visual
+  language this project is based on (MIT).
+- [**Rajdhani**](https://fonts.google.com/specimen/Rajdhani) by Indian Type Foundry — the typeface used for the clock and
+  bezel labels (SIL Open Font License, see
+  `resources/fonts/source/OFL.txt`).
+- **[SunCalc](https://github.com/mourner/suncalc)** by Vladimir Agafonkin — sunrise/sunset calculations (BSD;
+  trimmed to the functions this watchface uses).
+- [**TimeStylePebble**](https://github.com/freakified/TimeStylePebble) and **pebble-mss** — Pebble patterns for settings,
+  AppMessage weather and complication handling.
+- Weather data from [Open-Meteo](https://open-meteo.com/).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

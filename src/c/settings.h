@@ -1,0 +1,65 @@
+#pragma once
+
+#include <pebble.h>
+
+#define SLOT_COUNT 6
+#define SETTINGS_VERSION 3
+#define SETTINGS_PERSIST_KEY 1
+
+typedef enum {
+  COMP_EMPTY = 0,
+  COMP_BATTERY = 1,
+  COMP_STEPS = 2,
+  COMP_WEATHER_HL = 3,
+  COMP_WIND = 4,
+  COMP_SUN = 5,
+  COMP_DATE = 6,
+  COMP_DAY = 7,
+  COMP_TEMP = 8,
+  COMP_CONDITION = 9,
+  COMP_DISTANCE = 10,
+  COMP_CALORIES = 11,
+  COMP_ACTIVE_MIN = 12,
+  COMP_WEEK = 13,
+  COMP_WEATHER = 14,
+  COMP_COUNT
+} ComplicationType;
+
+typedef enum {
+  COLOR_WHITE = 0,
+  COLOR_RED,
+  COLOR_YELLOW,
+  COLOR_ORANGE,
+  COLOR_GREEN,
+  COLOR_CYAN,
+  COLOR_BLUE,
+  COLOR_PURPLE,
+  COLOR_LIGHT_GRAY,
+  COLOR_COUNT
+} AccentColor;
+
+typedef struct {
+  uint8_t version;
+  uint8_t slots[SLOT_COUNT];
+  bool celsius;
+  bool show_ring;
+  bool hatch_hours;
+  uint8_t above;  // complication above the hour, default empty
+  uint8_t below;  // complication below the time, default weather
+  uint8_t text_color;
+  uint8_t accent_color;
+  uint8_t icon_color;
+} Settings;
+
+extern Settings g_settings;
+
+void settings_load(void);
+void settings_save(void);
+
+// Slot order: 0 = 12 o'clock, then 2, 4, 6, 8 and 10 o'clock.
+// The 2 o'clock slot is reserved for the date/minutes block.
+int settings_slot_angle(int slot);
+
+GColor settings_text_color(void);
+GColor settings_accent_color(void);
+GColor settings_icon_color(void);
