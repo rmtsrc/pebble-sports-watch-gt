@@ -18,12 +18,14 @@
     ],
     "capabilities": [
       "health",
-      "location",
       "configurable"
     ],
     "usesPermissions": [
-      "Internet",
-      "Location"
+      {
+        "name": "Location",
+        "reason": "To show the weather and sun times for your weather location",
+        "required": true
+      }
     ],
     "watchapp": {
       "onlyShownOnCommunication": false,

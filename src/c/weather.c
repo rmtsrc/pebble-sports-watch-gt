@@ -10,7 +10,7 @@ WeatherData g_weather;
 
 static void weather_reset(void) {
   memset(&g_weather, 0, sizeof(g_weather));
-  g_weather.version = 3;
+  g_weather.version = 5;
   g_weather.sunrise_min = -1;
   g_weather.sunset_min = -1;
   g_weather.is_day = 1;
@@ -21,7 +21,7 @@ void weather_load(void) {
   if (persist_exists(WEATHER_PERSIST_KEY)) {
     WeatherData stored;
     int size = persist_read_data(WEATHER_PERSIST_KEY, &stored, sizeof(stored));
-    if (size == (int)sizeof(stored) && stored.version == 3) {
+    if (size == (int)sizeof(stored) && stored.version == 5) {
       g_weather = stored;
     }
   }
@@ -45,7 +45,7 @@ bool weather_handle_message(DictionaryIterator *iter) {
       g_weather.low_c = t->value->int32;
       touched = true;
     } else if (t->key == MESSAGE_KEY_WeatherCode) {
-      g_weather.code = t->value->int32;
+      g_weather.condition = t->value->int32;
       touched = true;
     } else if (t->key == MESSAGE_KEY_WeatherIsDay) {
       g_weather.is_day = t->value->int32;
@@ -95,80 +95,52 @@ int weather_wind(void) {
 }
 
 const char *weather_condition_text(void) {
-  int code = g_weather.code;
   if (!g_weather.valid) {
     return "--";
   }
-  if (code == 0) {
-    return "CLEAR";
+  switch (g_weather.condition) {
+    case WEATHER_CONDITION_SUN:
+      return "CLEAR";
+    case WEATHER_CONDITION_PARTLY_CLOUDY:
+      return "PARTLY";
+    case WEATHER_CONDITION_CLOUDY:
+      return "CLOUDY";
+    case WEATHER_CONDITION_LIGHT_RAIN:
+    case WEATHER_CONDITION_HEAVY_RAIN:
+      return "RAIN";
+    case WEATHER_CONDITION_LIGHT_SNOW:
+    case WEATHER_CONDITION_HEAVY_SNOW:
+      return "SNOW";
+    case WEATHER_CONDITION_RAIN_AND_SNOW:
+      return "SLEET";
+    case WEATHER_CONDITION_UNKNOWN:
+    default:
+      return "WEATHER";
   }
-  if (code <= 2) {
-    return "PARTLY";
-  }
-  if (code == 3) {
-    return "CLOUDY";
-  }
-  if (code == 45 || code == 48) {
-    return "FOG";
-  }
-  if (code == 56 || code == 57 || code == 66 || code == 67) {
-    return "SLEET";
-  }
-  if (code >= 51 && code <= 55) {
-    return "DRIZZLE";
-  }
-  if (code >= 61 && code <= 65) {
-    return "RAIN";
-  }
-  if (code >= 71 && code <= 77) {
-    return "SNOW";
-  }
-  if (code >= 80 && code <= 82) {
-    return "RAIN";
-  }
-  if (code == 85 || code == 86) {
-    return "SNOW";
-  }
-  if (code >= 95) {
-    return "STORM";
-  }
-  return "WEATHER";
 }
 
 WeatherIcon weather_icon(void) {
-  int code = g_weather.code;
-  if (code == 0) {
-    return g_weather.is_day ? WEATHER_ICON_CLEAR : WEATHER_ICON_NIGHT;
+  switch (g_weather.condition) {
+    case WEATHER_CONDITION_SUN:
+      return g_weather.is_day ? WEATHER_ICON_CLEAR : WEATHER_ICON_NIGHT;
+    case WEATHER_CONDITION_PARTLY_CLOUDY:
+      return g_weather.is_day ? WEATHER_ICON_PARTLY
+                              : WEATHER_ICON_PARTLY_NIGHT;
+    case WEATHER_CONDITION_LIGHT_RAIN:
+      return WEATHER_ICON_LIGHT_RAIN;
+    case WEATHER_CONDITION_HEAVY_RAIN:
+      return WEATHER_ICON_HEAVY_RAIN;
+    case WEATHER_CONDITION_LIGHT_SNOW:
+      return WEATHER_ICON_LIGHT_SNOW;
+    case WEATHER_CONDITION_HEAVY_SNOW:
+      return WEATHER_ICON_HEAVY_SNOW;
+    case WEATHER_CONDITION_RAIN_AND_SNOW:
+      return WEATHER_ICON_SLEET;
+    case WEATHER_CONDITION_CLOUDY:
+    case WEATHER_CONDITION_UNKNOWN:
+    default:
+      return WEATHER_ICON_CLOUDY;
   }
-  if (code <= 2) {
-    return g_weather.is_day ? WEATHER_ICON_PARTLY
-                            : WEATHER_ICON_PARTLY_NIGHT;
-  }
-  if (code == 3 || code == 45 || code == 48) {
-    return code == 3 ? WEATHER_ICON_CLOUDY : WEATHER_ICON_FOG;
-  }
-  if (code == 56 || code == 57 || code == 66 || code == 67) {
-    return WEATHER_ICON_SLEET;
-  }
-  if (code >= 51 && code <= 55) {
-    return WEATHER_ICON_DRIZZLE;
-  }
-  if (code >= 61 && code <= 65) {
-    return WEATHER_ICON_RAIN;
-  }
-  if (code >= 71 && code <= 77) {
-    return WEATHER_ICON_SNOW;
-  }
-  if (code >= 80 && code <= 82) {
-    return WEATHER_ICON_RAIN;
-  }
-  if (code == 85 || code == 86) {
-    return WEATHER_ICON_SNOW;
-  }
-  if (code >= 95) {
-    return WEATHER_ICON_STORM;
-  }
-  return WEATHER_ICON_CLOUDY;
 }
 
 void weather_format_temp(char *buffer, size_t size, int value_c) {
@@ -208,28 +180,42 @@ static void format_hm(char *buffer, size_t size, int minutes) {
 }
 
 void weather_format_sun(char *buffer, size_t size, struct tm *now) {
+  (void)now;
   if (!g_weather.valid || (g_weather.sunrise_min < 0 &&
                            g_weather.sunset_min < 0)) {
     snprintf(buffer, size, "SUN --");
     return;
   }
 
-  int now_min = now->tm_hour * 60 + now->tm_min;
+  int32_t now_min = (int32_t)(time(NULL) / 60);
   bool sunrise_next;
-  int event_min;
+  int32_t event_min;
+  bool rise_future = g_weather.sunrise_min > now_min;
+  bool set_future = g_weather.sunset_min > now_min;
 
-  if (g_weather.sunrise_min >= 0 && now_min < g_weather.sunrise_min) {
+  if (rise_future && set_future) {
+    sunrise_next = g_weather.sunrise_min <= g_weather.sunset_min;
+    event_min = sunrise_next ? g_weather.sunrise_min : g_weather.sunset_min;
+  } else if (rise_future) {
     sunrise_next = true;
     event_min = g_weather.sunrise_min;
-  } else if (g_weather.sunset_min >= 0 && now_min < g_weather.sunset_min) {
+  } else if (set_future) {
     sunrise_next = false;
     event_min = g_weather.sunset_min;
   } else {
-    sunrise_next = true;
-    event_min = g_weather.sunrise_min;
+    // Both events have already passed, so the cached data is stale. Show the
+    // later one rather than a time from yesterday.
+    sunrise_next = g_weather.sunrise_min >= g_weather.sunset_min;
+    event_min = sunrise_next ? g_weather.sunrise_min : g_weather.sunset_min;
   }
 
   char time[12];
-  format_hm(time, sizeof(time), event_min);
+  time_t event_time = (time_t)event_min * 60;
+  struct tm *event_tm = localtime(&event_time);
+  if (event_tm) {
+    format_hm(time, sizeof(time), event_tm->tm_hour * 60 + event_tm->tm_min);
+  } else {
+    snprintf(time, sizeof(time), "--");
+  }
   snprintf(buffer, size, "%s %s", sunrise_next ? "RISE" : "SET", time);
 }

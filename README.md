@@ -38,9 +38,10 @@ the bezel — while adapting it to the 260 × 260 colour Pebble Round 2 display.
 - **Five curved, configurable complications** around the bezel. The 2 o'clock
   gap is used by the weekday/date/minutes block, matching Infocal's digital
   layout.
-- **Weather + next sun event** from Open-Meteo and SunCalc via PebbleKit JS.
-  The sun complication automatically switches between the next sunrise and
-  the next sunset.
+- **Weather + next sun event** from the Pebble app's weather plugin via
+  PebbleKit JS, with no third-party API or internet permission needed by the
+  face. The sun complication automatically switches between the next sunrise
+  and the next sunset.
 - **Settings page** for choosing each complication, switching °C/°F,
   toggling the guide ring and hour hatching, and choosing text, marker/date
   rule and weather-icon colours from the Pebble OS accent palette. Defaults
@@ -81,12 +82,14 @@ pebble emu-app-config --emulator gabbro
 The settings page is generated locally in PebbleKit JS as a `data:` URI, so
 it works without hosting anything. When `pebble emu-app-config` serves it
 through the emulator's localhost URL, the page uses the supplied
-`return_to` callback so **Save settings** works in a normal browser. In the
-emulator, set a location before launching to let the weather update:
+`return_to` callback so **Save settings** works in a normal browser.
 
-```sh
-pebble emu-set-location 51.5072 -0.1276 --emulator gabbro
-```
+Weather and sun times require the Pebble mobile app 2.0.0 or later and a
+weather location set in the Pebble app (Settings → Weather). The face asks
+for the `Location` permission because the `weather/location` plugin source
+requires it; it does not use the phone's GPS or request internet access.
+To choose where the weather comes from, change the weather provider in the
+Pebble app's weather settings.
 
 ## Settings page
 
@@ -99,11 +102,21 @@ including the ring gaps, bold minutes and the above/below centre blocks.
 
 ## How the data gets to the watch
 
-- The phone JS gets the current location, requests Open-Meteo (no API key),
-  and sends current temperature, condition code, daily high/low, rain
-  probability, wind speed/direction, and sunrise/sunset minutes.
-- The watch stores the last weather payload in persistent storage, so the
-  face still has data after a restart while the phone is fetching an update.
+- PebbleKit JS subscribes to the Pebble app's `weather/location` source, so
+  the phone app's built-in weather plugin (or whichever weather plugin the
+  user prefers) supplies the data. The face itself has no Internet permission
+  and never contacts a weather service.
+- The phone JS converts temperature/high/low to °C, wind to km/h, maps the
+  plugin's condition codes onto the face's icon codes, derives day/night from
+  today's sunrise and sunset, and finds the next future sunrise and sunset
+  from the plugin's sun timestamps. Those go to the watch over AppMessage.
+- The next sun event is sent as Unix minutes (UTC) and displayed in the
+  watch's local time; the sun complication switches from sunset to the next
+  sunrise automatically once sunset has passed.
+- The phone side keeps no weather cache of its own: the Pebble app's plugin
+  updates the subscription, and the watch stores the last payload in
+  persistent storage so the face still has data after a restart or without a
+  phone connection while an update is pending.
 - Tap **Save settings** in the config page to send the complication choices
   back to the watch over AppMessage.
 
@@ -137,9 +150,8 @@ src/c/
   icons.c/.h        drawn weather icons
   settings.c/.h     persisted settings and defaults
 src/pkjs/
-  index.js          weather, configuration page plumbing
+  index.js          weather plugin subscription, configuration page plumbing
   config_page.js    generated settings page
-  suncalc.js        sun times (BSD, Vladimir Agafonkin)
 resources/fonts/source/
   Rajdhani-SemiBold.ttf  the Rajdhani face used by Infocal
   OFL.txt                SIL Open Font License
@@ -159,11 +171,25 @@ python3 tools/gen_bitmap_fonts.py
 
 ## Weather icons
 
-All Open-Meteo/WMO condition codes map to a weather icon:
+The face draws icons for the weather plugin's condition codes:
+
+| Condition codes | Text | Icon |
+|---|---|---|
+| `sun` | CLEAR | sun, or moon at night |
+| `partly_cloudy` | PARTLY | sun and cloud, or moon and cloud at night |
+| `cloudy` | CLOUDY | cloud |
+| `light_rain` | RAIN | cloud with one rain drop |
+| `heavy_rain` | RAIN | cloud with three rain drops |
+| `light_snow` | SNOW | cloud with one snowflake |
+| `heavy_snow` | SNOW | cloud with three snowflakes |
+| `rain_and_snow` | SLEET | cloud with sleet |
+| `unknown` | WEATHER | cloud |
 
 <img src="screenshots/weather-icons.png" alt="Weather icons" width="400">
 
-**Unknown conditions** — cloud
+Only these icons are kept in the face's drawing code. Condition text is also
+used as a fallback if a provider does not supply `condition_code` (for
+example "Fog" maps to cloud, "Thunder" to rain).
 
 ## Credits
 
@@ -172,11 +198,10 @@ All Open-Meteo/WMO condition codes map to a weather icon:
 - [**Rajdhani**](https://fonts.google.com/specimen/Rajdhani) by Indian Type Foundry — the typeface used for the clock and
   bezel labels (SIL Open Font License, see
   `resources/fonts/source/OFL.txt`).
-- **[SunCalc](https://github.com/mourner/suncalc)** by Vladimir Agafonkin — sunrise/sunset calculations (BSD;
-  trimmed to the functions this watchface uses).
 - [**TimeStylePebble**](https://github.com/freakified/TimeStylePebble) and **pebble-mss** — Pebble patterns for settings,
   AppMessage weather and complication handling.
-- Weather data from [Open-Meteo](https://open-meteo.com/).
+- Weather and sun data from the Pebble app's weather plugin (the built-in
+  provider, or any installed weather plugin the user prefers).
 
 ## License
 

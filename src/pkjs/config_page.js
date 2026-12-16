@@ -325,8 +325,8 @@ function buildHtml(settings) {
     <button class="save" id="save">Save settings</button>
     <button class="reset" id="reset" type="button">Reset to defaults</button>
   </div>
-  <p class="note">Weather and sun times come from Open-Meteo and need the Pebble
-  app connected with location access. The next sun event switches between
+  <p class="note">Weather and sun times come from the Pebble app's weather
+  source for your weather location. The next sun event switches between
   sunrise and sunset automatically.</p>
 </div>
 <script>

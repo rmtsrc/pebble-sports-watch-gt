@@ -58,17 +58,15 @@ void weather_icon_draw(GContext *ctx, GPoint center, WeatherIcon icon,
       draw_cloud(ctx, GPoint(center.x, center.y - 2), 24, color);
       break;
 
-    case WEATHER_ICON_DRIZZLE:
+    case WEATHER_ICON_LIGHT_RAIN:
       draw_cloud(ctx, GPoint(center.x, center.y - 3), 24, color);
       graphics_context_set_stroke_color(ctx, color);
       graphics_context_set_stroke_width(ctx, 2);
-      graphics_draw_line(ctx, GPoint(center.x - 5, center.y + 6),
-                         GPoint(center.x - 6, center.y + 9));
-      graphics_draw_line(ctx, GPoint(center.x + 4, center.y + 6),
-                         GPoint(center.x + 3, center.y + 9));
+      graphics_draw_line(ctx, GPoint(center.x, center.y + 6),
+                         GPoint(center.x - 2, center.y + 11));
       break;
 
-    case WEATHER_ICON_RAIN:
+    case WEATHER_ICON_HEAVY_RAIN:
       draw_cloud(ctx, GPoint(center.x, center.y - 3), 24, color);
       graphics_context_set_stroke_color(ctx, color);
       graphics_context_set_stroke_width(ctx, 2);
@@ -88,37 +86,18 @@ void weather_icon_draw(GContext *ctx, GPoint center, WeatherIcon icon,
       graphics_fill_circle(ctx, GPoint(center.x + 4, center.y + 9), 2);
       break;
 
-    case WEATHER_ICON_SNOW:
+    case WEATHER_ICON_LIGHT_SNOW:
+      draw_cloud(ctx, GPoint(center.x, center.y - 3), 24, color);
+      graphics_context_set_fill_color(ctx, color);
+      graphics_fill_circle(ctx, GPoint(center.x, center.y + 9), 2);
+      break;
+
+    case WEATHER_ICON_HEAVY_SNOW:
       draw_cloud(ctx, GPoint(center.x, center.y - 3), 24, color);
       graphics_context_set_fill_color(ctx, color);
       for (int i = -1; i <= 1; i++) {
         graphics_fill_circle(ctx, GPoint(center.x + i * 7, center.y + 9), 2);
       }
-      break;
-
-    case WEATHER_ICON_STORM:
-      draw_cloud(ctx, GPoint(center.x, center.y - 3), 24, color);
-      graphics_context_set_stroke_color(ctx, color);
-      graphics_context_set_stroke_width(ctx, 3);
-      graphics_draw_line(ctx, GPoint(center.x + 2, center.y + 4),
-                         GPoint(center.x - 3, center.y + 10));
-      graphics_draw_line(ctx, GPoint(center.x - 3, center.y + 10),
-                         GPoint(center.x + 1, center.y + 10));
-      graphics_draw_line(ctx, GPoint(center.x + 1, center.y + 10),
-                         GPoint(center.x - 2, center.y + 16));
-      break;
-
-    case WEATHER_ICON_FOG:
-      graphics_context_set_stroke_color(ctx, color);
-      graphics_context_set_stroke_width(ctx, 3);
-      graphics_draw_line(ctx, GPoint(center.x - 11, center.y - 6),
-                         GPoint(center.x + 11, center.y - 6));
-      graphics_draw_line(ctx, GPoint(center.x - 8, center.y),
-                         GPoint(center.x + 8, center.y));
-      graphics_draw_line(ctx, GPoint(center.x - 11, center.y + 6),
-                         GPoint(center.x + 11, center.y + 6));
-      graphics_draw_line(ctx, GPoint(center.x - 5, center.y + 12),
-                         GPoint(center.x + 5, center.y + 12));
       break;
 
     default:
