@@ -205,35 +205,6 @@ function conditionOf(properties) {
       return CONDITION_CODES[key];
     }
   }
-  // Fallback for a provider that only supplies readable condition text.
-  var text = (textOf(properties.condition) || '').toLowerCase();
-  if (text) {
-    if (text.indexOf('sleet') >= 0 || text.indexOf('rain and snow') >= 0 ||
-        text.indexOf('rain-and-snow') >= 0) {
-      return CONDITION_CODES.rain_and_snow;
-    }
-    if (text.indexOf('thunder') >= 0) {
-      return CONDITION_CODES.heavy_rain;
-    }
-    if (text.indexOf('snow') >= 0) {
-      return CONDITION_CODES.light_snow;
-    }
-    if (text.indexOf('rain') >= 0 || text.indexOf('drizzle') >= 0 ||
-        text.indexOf('shower') >= 0) {
-      return CONDITION_CODES.light_rain;
-    }
-    if (text.indexOf('partly') >= 0 || text.indexOf('scattered') >= 0) {
-      return CONDITION_CODES.partly_cloudy;
-    }
-    if (text.indexOf('clear') >= 0 || text.indexOf('sun') >= 0 ||
-        text.indexOf('fair') >= 0) {
-      return CONDITION_CODES.sun;
-    }
-    if (text.indexOf('cloud') >= 0 || text.indexOf('overcast') >= 0 ||
-        text.indexOf('fog') >= 0) {
-      return CONDITION_CODES.cloudy;
-    }
-  }
   return CONDITION_CODES.unknown;
 }
 
@@ -327,7 +298,7 @@ function subscribeWeather() {
     category: 'weather',
     item: 'location',
     properties: [
-      'temperature', 'high', 'low', 'condition', 'condition_code',
+      'temperature', 'high', 'low', 'condition_code',
       'precipitation', 'feels_like', 'uv_index', 'humidity',
       'wind_speed', 'wind_direction', 'sunrise', 'sunset',
       'daily_sunrise', 'daily_sunset'

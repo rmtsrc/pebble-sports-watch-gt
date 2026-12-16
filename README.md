@@ -198,9 +198,9 @@ The face draws icons for the weather plugin's condition codes:
 
 <img src="screenshots/weather-icons.png" alt="Weather icons" width="400">
 
-Only these icons are kept in the face's drawing code. Condition text is also
-used as a fallback if a provider does not supply `condition_code` (for
-example "Fog" maps to cloud, "Thunder" to rain).
+Only these icons are kept in the face's drawing code. The face uses
+`condition_code` only; an absent or unrecognised code shows the generic
+`unknown` (cloud) icon.
 
 ## Credits
 
