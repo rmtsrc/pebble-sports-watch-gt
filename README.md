@@ -184,23 +184,9 @@ python3 tools/gen_bitmap_fonts.py
 
 The face draws icons for the weather plugin's condition codes:
 
-| Condition codes | Text | Icon |
-|---|---|---|
-| `sun` | CLEAR | sun, or moon at night |
-| `partly_cloudy` | PARTLY | sun and cloud, or moon and cloud at night |
-| `cloudy` | CLOUDY | cloud |
-| `light_rain` | RAIN | cloud with one rain drop |
-| `heavy_rain` | RAIN | cloud with three rain drops |
-| `light_snow` | SNOW | cloud with one snowflake |
-| `heavy_snow` | SNOW | cloud with three snowflakes |
-| `rain_and_snow` | SLEET | cloud with sleet |
-| `unknown` | WEATHER | cloud |
-
 <img src="screenshots/weather-icons.png" alt="Weather icons" width="400">
 
-Only these icons are kept in the face's drawing code. The face uses
-`condition_code` only; an absent or unrecognised code shows the generic
-`unknown` (cloud) icon.
+**Unknown conditions** — cloud
 
 ## Credits
 
