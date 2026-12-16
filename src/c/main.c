@@ -5,6 +5,7 @@
 #include "complications.h"
 #include "face.h"
 #include "font.h"
+#include "phone.h"
 #include "settings.h"
 #include "weather.h"
 
@@ -174,7 +175,6 @@ static void send_config_snapshot(void) {
   dict_write_int32(iter, MESSAGE_KEY_Slot6, g_settings.slots[3]);
   dict_write_int32(iter, MESSAGE_KEY_Slot8, g_settings.slots[4]);
   dict_write_int32(iter, MESSAGE_KEY_Slot10, g_settings.slots[5]);
-  dict_write_int32(iter, MESSAGE_KEY_UseCelsius, g_settings.celsius ? 1 : 0);
   dict_write_int32(iter, MESSAGE_KEY_ShowRing, g_settings.show_ring ? 1 : 0);
   dict_write_int32(iter, MESSAGE_KEY_HatchHours, g_settings.hatch_hours ? 1 : 0);
   dict_write_int32(iter, MESSAGE_KEY_SlotAbove, g_settings.above);
@@ -182,7 +182,7 @@ static void send_config_snapshot(void) {
   dict_write_int32(iter, MESSAGE_KEY_TextColor, g_settings.text_color);
   dict_write_int32(iter, MESSAGE_KEY_AccentColor, g_settings.accent_color);
   dict_write_int32(iter, MESSAGE_KEY_WeatherIconColor, g_settings.icon_color);
-  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 3);
+  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 5);
   app_message_outbox_send();
 }
 
@@ -217,8 +217,14 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     } else if (t->key == MESSAGE_KEY_Slot10) {
       g_settings.slots[5] = t->value->int32;
       changed = true;
-    } else if (t->key == MESSAGE_KEY_UseCelsius) {
-      g_settings.celsius = t->value->int32 != 0;
+    } else if (t->key == MESSAGE_KEY_UnitsTemp) {
+      g_settings.temp_f = t->value->int32 != 0;
+      changed = true;
+    } else if (t->key == MESSAGE_KEY_UnitsDistance) {
+      g_settings.distance_mi = t->value->int32 != 0;
+      changed = true;
+    } else if (t->key == MESSAGE_KEY_UnitsWind) {
+      g_settings.wind_unit = t->value->int32;
       changed = true;
     } else if (t->key == MESSAGE_KEY_ShowRing) {
       g_settings.show_ring = t->value->int32 != 0;
@@ -256,6 +262,15 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     if (g_settings.below >= COMP_COUNT) {
       g_settings.below = COMP_WEATHER;
     }
+    if (g_settings.temp_f > 1) {
+      g_settings.temp_f = 0;
+    }
+    if (g_settings.distance_mi > 1) {
+      g_settings.distance_mi = 0;
+    }
+    if (g_settings.wind_unit >= 4) {
+      g_settings.wind_unit = 0;
+    }
     if (g_settings.text_color >= COLOR_COUNT) {
       g_settings.text_color = COLOR_WHITE;
     }
@@ -273,6 +288,7 @@ static bool apply_settings_message(DictionaryIterator *iter) {
 static void inbox_received(DictionaryIterator *iter, void *context) {
   refresh_quiet();
   bool weather_changed = weather_handle_message(iter);
+  bool phone_changed = phone_handle_message(iter);
   bool settings_changed = apply_settings_message(iter);
 
   bool wants_config = false;
@@ -297,7 +313,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
     s_cache_valid = false;
     update_dynamic_layers();
     redraw_all();
-  } else if (weather_changed) {
+  } else if (weather_changed || phone_changed) {
     s_cache_valid = false;
     update_dynamic_layers();
   }
@@ -346,6 +362,7 @@ static void window_unload(Window *window) {
 static void init(void) {
   settings_load();
   weather_load();
+  phone_load();
   font_init();
   prv_update_time();
 

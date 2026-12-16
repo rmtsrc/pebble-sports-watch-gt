@@ -40,12 +40,16 @@ the bezel — while adapting it to the 260 × 260 colour Pebble Round 2 display.
   layout.
 - **Weather + next sun event** from the Pebble app's weather plugin via
   PebbleKit JS, with no third-party API or internet permission needed by the
-  face. The sun complication automatically switches between the next sunrise
-  and the next sunset.
-- **Settings page** for choosing each complication, switching °C/°F,
-  toggling the guide ring and hour hatching, and choosing text, marker/date
-  rule and weather-icon colours from the Pebble OS accent palette. Defaults
-  are white text, red markers/rule and yellow weather icon.
+  face. Feels-like temperature, UV index and humidity are available as
+  complications too. The sun complication automatically switches between the
+  next sunrise and the next sunset.
+- **Units follow the Pebble app**: temperature, distance and wind units use
+  the user's system unit settings. Phone battery is available as a
+  complication, and the watch's next enabled alarm can be shown too.
+- **Settings page** for choosing each complication, toggling the guide ring
+  and hour hatching, and choosing text, marker/date rule and weather-icon
+  colours from the Pebble OS accent palette. Defaults are white text, red
+  markers/rule and yellow weather icon.
 - The bezel labels use Rajdhani SemiBold glyphs rendered as 8-bit
   anti-aliased bitmaps and rotated at draw time with Pebble's rotated-bitmap
   renderer, so they stay legible on the steep side positions. The 12 and 6 o'clock labels stay level in
@@ -61,7 +65,8 @@ Pebble Round 2 has no heart-rate sensor.
 
 Empty, Battery, Steps, High/low + rain chance,
 Wind, Next sun event, Date, Day name, Temperature, Conditions, Distance,
-Calories, Active minutes, Week number, and Weather (conditions + icon).
+Calories, Active minutes, Week number, Weather (conditions + icon),
+Feels like, UV index, Humidity, Phone battery, and Next alarm.
 
 ## Build and run
 
@@ -89,7 +94,8 @@ weather location set in the Pebble app (Settings → Weather). The face asks
 for the `Location` permission because the `weather/location` plugin source
 requires it; it does not use the phone's GPS or request internet access.
 To choose where the weather comes from, change the weather provider in the
-Pebble app's weather settings.
+Pebble app's weather settings. Unit preferences and phone battery come from
+the Pebble app's built-in Preferences and Phone plugins.
 
 ## Settings page
 
@@ -106,10 +112,14 @@ including the ring gaps, bold minutes and the above/below centre blocks.
   the phone app's built-in weather plugin (or whichever weather plugin the
   user prefers) supplies the data. The face itself has no Internet permission
   and never contacts a weather service.
-- The phone JS converts temperature/high/low to °C, wind to km/h, maps the
-  plugin's condition codes onto the face's icon codes, derives day/night from
-  today's sunrise and sunset, and finds the next future sunrise and sunset
-  from the plugin's sun timestamps. Those go to the watch over AppMessage.
+- The phone JS converts temperature/high/low/feels-like to °C, wind to km/h,
+  maps the plugin's condition codes onto the face's icon codes, passes UV
+  index and humidity, derives day/night from today's sunrise and sunset, and
+  finds the next future sunrise and sunset from the plugin's sun timestamps.
+  Those go to the watch over AppMessage.
+- PebbleKit JS also subscribes to `preferences/units`, which supplies the
+  user's temperature, distance and wind-speed units, and to
+  `phone/phone_state`, which supplies the phone battery level.
 - The next sun event is sent as Unix minutes (UTC) and displayed in the
   watch's local time; the sun complication switches from sunset to the next
   sunrise automatically once sunset has passed.
@@ -147,8 +157,9 @@ src/c/
   bezel_font_data.h generated bezel glyph metrics/resources
   complications.c   complication value formatting
   weather.c/.h      weather/sun state and formatting
+  phone.c/.h        persisted phone battery state
   icons.c/.h        drawn weather icons
-  settings.c/.h     persisted settings and defaults
+  settings.c/.h     persisted settings, unit preferences and defaults
 src/pkjs/
   index.js          weather plugin subscription, configuration page plumbing
   config_page.js    generated settings page

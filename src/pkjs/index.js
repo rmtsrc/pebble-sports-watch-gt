@@ -6,7 +6,11 @@ var CONFIG_SNAPSHOT_TIMEOUT_MS = 1200;
 
 var pendingConfig = null;
 var weatherSubscription = null;
+var unitsSubscription = null;
+var phoneSubscription = null;
 var lastWeatherDict = null;
+var lastUnitsDict = null;
+var lastPhoneDict = null;
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -42,7 +46,13 @@ function cacheSettings(settings, merge) {
 }
 
 function openConfig(settings) {
-  var html = configPage.buildHtml(settings || loadSettings());
+  var view = clone(settings || loadSettings());
+  if (lastUnitsDict) {
+    view.UnitsTemp = lastUnitsDict.UnitsTemp;
+    view.UnitsDistance = lastUnitsDict.UnitsDistance;
+    view.UnitsWind = lastUnitsDict.UnitsWind;
+  }
+  var html = configPage.buildHtml(view);
   var url = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
   Pebble.openURL(url);
 }
@@ -242,6 +252,9 @@ function buildWeatherDict(properties) {
   var precip = numericOf(properties.precipitation);
   var wind = numericOf(properties.wind_speed);
   var windDeg = numericOf(properties.wind_direction);
+  var feels = numericOf(properties.feels_like);
+  var uv = numericOf(properties.uv_index);
+  var humidity = numericOf(properties.humidity);
 
   var dailyRise = seriesTimestamps(properties.daily_sunrise);
   var dailySet = seriesTimestamps(properties.daily_sunset);
@@ -276,6 +289,9 @@ function buildWeatherDict(properties) {
     WeatherPrecip: precip ? Math.max(0, Math.round(precip.value)) : 0,
     WeatherWindKph: wind ? Math.round(toKph(wind.value, wind.unit)) : 0,
     WeatherWindDeg: windDeg ? Math.round(windDeg.value) : 0,
+    WeatherFeels: feels ? Math.round(toCelsius(feels.value, feels.unit)) : -1000,
+    WeatherUv: uv ? Math.max(0, Math.round(uv.value)) : -1,
+    WeatherHumidity: humidity ? Math.max(0, Math.min(100, Math.round(humidity.value))) : -1,
     WeatherSunrise: nextSunrise > 0 ? Math.floor(nextSunrise / 60) : -1,
     WeatherSunset: nextSunset > 0 ? Math.floor(nextSunset / 60) : -1,
     WeatherValid: 1
@@ -311,7 +327,8 @@ function subscribeWeather() {
     category: 'weather',
     item: 'location',
     properties: [
-      'temperature', 'high', 'low', 'condition_code', 'precipitation',
+      'temperature', 'high', 'low', 'condition', 'condition_code',
+      'precipitation', 'feels_like', 'uv_index', 'humidity',
       'wind_speed', 'wind_direction', 'sunrise', 'sunset',
       'daily_sunrise', 'daily_sunset'
     ],
@@ -332,11 +349,118 @@ function resendWeather() {
   });
 }
 
+// ------------------------------------------------------------ phone settings
+//
+// The Pebble app's Preferences plugin supplies the user's units, and its
+// Phone plugin supplies the phone battery. Automatic units in the watch use
+// the values sent here; manual metric/imperial settings ignore them.
+
+function buildUnitsDict(properties) {
+  var temp = (textOf(properties.temperature) || '').trim();
+  var distance = (textOf(properties.distance) || '').trim();
+  var wind = (textOf(properties.wind_speed) || '').trim().toLowerCase();
+  var windUnit = 0;
+  if (wind === 'mph') {
+    windUnit = 1;
+  } else if (wind === 'm/s') {
+    windUnit = 2;
+  } else if (wind === 'knots' || wind === 'kn') {
+    windUnit = 3;
+  }
+  return {
+    UnitsTemp: (temp === '°F' || temp === 'F') ? 1 : 0,
+    UnitsDistance: distance === 'mi' ? 1 : 0,
+    UnitsWind: windUnit
+  };
+}
+
+function onUnitsData(envelope) {
+  var instances = envelope && envelope.instances;
+  var units = instances && instances[0];
+  if (!units) {
+    return;
+  }
+  var dict = buildUnitsDict(units.properties || {});
+  lastUnitsDict = dict;
+  Pebble.sendAppMessage(dict, function () {}, function () {
+    console.log('Units AppMessage send failed');
+  });
+}
+
+function subscribeUnits() {
+  if (unitsSubscription) {
+    return;
+  }
+  unitsSubscription = Pebble.subscribeToSource({
+    category: 'preferences',
+    item: 'units',
+    onData: onUnitsData,
+    onError: function (err) {
+      console.log('Units plugin error: ' + (err && err.code) + ' ' +
+        (err && err.message));
+    }
+  });
+}
+
+function onPhoneData(envelope) {
+  var instances = envelope && envelope.instances;
+  var phone = instances && instances[0];
+  if (!phone) {
+    return;
+  }
+  var battery = numericOf(phone.properties && phone.properties.battery_level);
+  var value = battery ? Math.round(battery.value) : -1;
+  if (value > 100) {
+    value = 100;
+  }
+  var dict = { PhoneBattery: value };
+  lastPhoneDict = dict;
+  Pebble.sendAppMessage(dict, function () {}, function () {
+    console.log('Phone battery AppMessage send failed');
+  });
+}
+
+function subscribePhone() {
+  if (phoneSubscription) {
+    return;
+  }
+  phoneSubscription = Pebble.subscribeToSource({
+    category: 'phone',
+    item: 'phone_state',
+    properties: ['battery_level'],
+    onData: onPhoneData,
+    onError: function (err) {
+      console.log('Phone plugin error: ' + (err && err.code) + ' ' +
+        (err && err.message));
+    }
+  });
+}
+
+function resendUnits() {
+  if (!lastUnitsDict) {
+    return;
+  }
+  Pebble.sendAppMessage(lastUnitsDict, function () {}, function () {
+    console.log('Could not resend phone units');
+  });
+}
+
+function resendPhone() {
+  if (!lastPhoneDict) {
+    return;
+  }
+  Pebble.sendAppMessage(lastPhoneDict, function () {}, function () {
+    console.log('Could not resend phone battery');
+  });
+}
+
 // ------------------------------------------------------------------- events
 
 Pebble.addEventListener('ready', function () {
   console.log('Sports Watch GT JS ready');
   subscribeWeather();
+  subscribeUnits();
+  subscribePhone();
 });
 
 Pebble.addEventListener('appmessage', function (e) {
@@ -355,6 +479,8 @@ Pebble.addEventListener('appmessage', function (e) {
 
   if (payload.WeatherRequest) {
     resendWeather();
+    resendUnits();
+    resendPhone();
   }
 });
 
@@ -387,7 +513,6 @@ Pebble.addEventListener('webviewclosed', function (e) {
     Slot6: Number(data.Slot6),
     Slot8: Number(data.Slot8),
     Slot10: Number(data.Slot10),
-    UseCelsius: Number(data.UseCelsius) ? 1 : 0,
     ShowRing: Number(data.ShowRing) ? 1 : 0,
     HatchHours: Number(data.HatchHours) ? 1 : 0,
     SlotAbove: Number(data.SlotAbove) || 0,

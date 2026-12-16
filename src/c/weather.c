@@ -10,10 +10,13 @@ WeatherData g_weather;
 
 static void weather_reset(void) {
   memset(&g_weather, 0, sizeof(g_weather));
-  g_weather.version = 5;
+  g_weather.version = 6;
   g_weather.sunrise_min = -1;
   g_weather.sunset_min = -1;
   g_weather.is_day = 1;
+  g_weather.feels_c = WEATHER_TEMP_UNKNOWN;
+  g_weather.uv = -1;
+  g_weather.humidity = -1;
 }
 
 void weather_load(void) {
@@ -21,7 +24,7 @@ void weather_load(void) {
   if (persist_exists(WEATHER_PERSIST_KEY)) {
     WeatherData stored;
     int size = persist_read_data(WEATHER_PERSIST_KEY, &stored, sizeof(stored));
-    if (size == (int)sizeof(stored) && stored.version == 5) {
+    if (size == (int)sizeof(stored) && stored.version == 6) {
       g_weather = stored;
     }
   }
@@ -59,6 +62,15 @@ bool weather_handle_message(DictionaryIterator *iter) {
     } else if (t->key == MESSAGE_KEY_WeatherWindDeg) {
       g_weather.wind_deg = t->value->int32;
       touched = true;
+    } else if (t->key == MESSAGE_KEY_WeatherFeels) {
+      g_weather.feels_c = t->value->int32;
+      touched = true;
+    } else if (t->key == MESSAGE_KEY_WeatherUv) {
+      g_weather.uv = (int8_t)t->value->int32;
+      touched = true;
+    } else if (t->key == MESSAGE_KEY_WeatherHumidity) {
+      g_weather.humidity = (int8_t)t->value->int32;
+      touched = true;
     } else if (t->key == MESSAGE_KEY_WeatherSunrise) {
       g_weather.sunrise_min = t->value->int32;
       touched = true;
@@ -78,7 +90,7 @@ bool weather_handle_message(DictionaryIterator *iter) {
 }
 
 static int c_to_display(int c) {
-  if (g_settings.celsius) {
+  if (!settings_uses_fahrenheit()) {
     return c;
   }
   return (c * 9 + (c >= 0 ? 2 : -2)) / 5 + 32;
@@ -88,10 +100,17 @@ int weather_high(void) { return c_to_display(g_weather.high_c); }
 int weather_low(void) { return c_to_display(g_weather.low_c); }
 
 int weather_wind(void) {
-  if (g_settings.celsius) {
-    return g_weather.wind_kph;
+  int kph = g_weather.wind_kph;
+  switch (settings_wind_unit()) {
+    case 1:
+      return (kph * 621 + 500) / 1000;
+    case 2:
+      return (kph * 10 + 18) / 36;
+    case 3:
+      return (kph * 54 + 50) / 100;
+    default:
+      return kph;
   }
-  return (g_weather.wind_kph * 621 + 500) / 1000;
 }
 
 const char *weather_condition_text(void) {
@@ -145,12 +164,27 @@ WeatherIcon weather_icon(void) {
 
 void weather_format_temp(char *buffer, size_t size, int value_c) {
   int value = c_to_display(value_c);
-  snprintf(buffer, size, "%d^%s", value, g_settings.celsius ? "C" : "F");
+  snprintf(buffer, size, "%d^%s", value,
+           settings_uses_fahrenheit() ? "F" : "C");
+}
+
+void weather_format_feels(char *buffer, size_t size) {
+  if (!g_weather.valid || g_weather.feels_c == WEATHER_TEMP_UNKNOWN) {
+    snprintf(buffer, size, "FEEL --");
+    return;
+  }
+  char temp[12];
+  weather_format_temp(temp, sizeof(temp), g_weather.feels_c);
+  snprintf(buffer, size, "FEEL %s", temp);
 }
 
 void weather_format_wind(char *buffer, size_t size) {
-  snprintf(buffer, size, "%d%s", weather_wind(),
-           g_settings.celsius ? "KMH" : "MPH");
+  static const char *units[4] = {"KMH", "MPH", "M/S", "KN"};
+  uint8_t unit = settings_wind_unit();
+  if (unit >= 4) {
+    unit = 0;
+  }
+  snprintf(buffer, size, "%d%s", weather_wind(), units[unit]);
 }
 
 void weather_format_wind_direction(char *buffer, size_t size) {

@@ -14,7 +14,6 @@ var DEFAULTS = {
   Slot6: 3,
   Slot8: 4,
   Slot10: 5,
-  UseCelsius: 1,
   ShowRing: 1,
   HatchHours: 1,
   SlotAbove: 0,
@@ -59,7 +58,12 @@ var OPTIONS = [
   { value: 11, label: 'Calories', sample: 'CAL 320' },
   { value: 12, label: 'Active minutes', sample: 'ACT 28M' },
   { value: 13, label: 'Week number', sample: 'WK 50' },
-  { value: 14, label: 'Weather + icon', sample: 'FOG 4°C' }
+  { value: 14, label: 'Weather + icon', sample: 'FOG 4°C' },
+  { value: 15, label: 'Feels like', sample: 'FEEL 4°C' },
+  { value: 16, label: 'UV index', sample: 'UV 5' },
+  { value: 17, label: 'Humidity', sample: 'HUM 65%' },
+  { value: 18, label: 'Phone battery', sample: 'PHN 82%' },
+  { value: 19, label: 'Next alarm', sample: 'ALM 07:30' }
 ];
 
 function buildHtml(settings) {
@@ -224,17 +228,6 @@ function buildHtml(settings) {
   .row + .row { border-top: 1px solid var(--line); }
   .row-label { font-size: 13px; font-weight: 600; }
   .row-label small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; margin-top: 2px; }
-  .seg { display: flex; background: #151519; border: 1px solid #303038; border-radius: 9px; overflow: hidden; }
-  .seg button {
-    background: transparent;
-    border: 0;
-    color: var(--muted);
-    padding: 8px 14px;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .seg button.on { background: var(--red); color: #fff; }
   .switch { position: relative; width: 46px; height: 26px; flex: 0 0 auto; }
   .switch input { opacity: 0; width: 0; height: 0; }
   .switch span {
@@ -305,13 +298,6 @@ function buildHtml(settings) {
   <section>
     <h2>Options</h2>
     <div class="row">
-      <span class="row-label">Units<small>Temperature and wind speed</small></span>
-      <div class="seg">
-        <button type="button" id="unitC">Metric</button>
-        <button type="button" id="unitF">Imperial</button>
-      </div>
-    </div>
-    <div class="row">
       <span class="row-label">Bezel ring<small>Thin guide line around the face</small></span>
       <label class="switch"><input type="checkbox" id="ring"><span></span></label>
     </div>
@@ -363,7 +349,6 @@ function readForm() {
     var key = SLOTS[i].key;
     out[key] = Number(document.querySelector('select[data-key="' + key + '"]').value);
   }
-  out.UseCelsius = document.querySelector('#unitC').classList.contains('on') ? 1 : 0;
   out.ShowRing = byId('ring').checked ? 1 : 0;
   out.HatchHours = byId('hatch').checked ? 1 : 0;
   out.SlotAbove = Number(document.querySelector('select[data-key="SlotAbove"]').value);
@@ -516,7 +501,7 @@ function renderPreview() {
     '" font-weight="600" font-size="18" fill="' + textColor + '">SAT 12</text>');
   bits.push('<line x1="182" y1="71" x2="232" y2="71" stroke="' + accentColor + '" stroke-width="3"/>');
 
-  var unitLine = Number(s.UseCelsius) ? 'FOG 4°C' : 'FOG 39°F';
+  var unitLine = Number(SETTINGS.UnitsTemp) ? 'FOG 39°F' : 'FOG 4°C';
   var above = Number(s.SlotAbove);
   if (above) {
     if (above === 14) {
@@ -545,22 +530,14 @@ function renderPreview() {
     chip.style.background = colorHex(s[chip.getAttribute('data-chip')]);
   });
 }
-function setUnits(celsius) {
-  byId('unitC').classList.toggle('on', celsius);
-  byId('unitF').classList.toggle('on', !celsius);
-}
-
 document.querySelectorAll('select').forEach(function (el) {
   el.addEventListener('change', renderPreview);
 });
-byId('unitC').addEventListener('click', function () { setUnits(true); renderPreview(); });
-byId('unitF').addEventListener('click', function () { setUnits(false); renderPreview(); });
 byId('ring').addEventListener('change', renderPreview);
 byId('hatch').addEventListener('change', renderPreview);
 
 byId('ring').checked = !!Number(SETTINGS.ShowRing);
 byId('hatch').checked = !!Number(SETTINGS.HatchHours);
-setUnits(!!Number(SETTINGS.UseCelsius));
 renderPreview();
 if (document.fonts && document.fonts.ready) {
   document.fonts.ready.then(renderPreview);
@@ -588,7 +565,6 @@ function resetToDefaults() {
   });
   byId('ring').checked = !!Number(DEFAULTS.ShowRing);
   byId('hatch').checked = !!Number(DEFAULTS.HatchHours);
-  setUnits(!!Number(DEFAULTS.UseCelsius));
   renderPreview();
 }
 

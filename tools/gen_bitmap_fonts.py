@@ -21,7 +21,7 @@ TTF = os.path.join(ROOT, 'resources', 'fonts', 'source',
 IMG_DIR = os.path.join(ROOT, 'resources', 'images')
 HEADER = os.path.join(ROOT, 'src', 'c', 'bezel_font_data.h')
 
-CHARS = ' 0123456789%-.:ABCDEFGHIKLMNOPRSTUWYZ'
+CHARS = ' 0123456789%-.:ABCDEFGHIKLMNOPRSTUVWYZ'
 DEGREE = 0xB0
 PIXEL_HEIGHT = 20
 

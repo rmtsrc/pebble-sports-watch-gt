@@ -39,7 +39,10 @@
       "Slot6",
       "Slot8",
       "Slot10",
-      "UseCelsius",
+      "UnitsTemp",
+      "UnitsDistance",
+      "UnitsWind",
+      "PhoneBattery",
       "ShowRing",
       "HatchHours",
       "SlotAbove",
@@ -52,6 +55,9 @@
       "WeatherPrecip",
       "WeatherWindKph",
       "WeatherWindDeg",
+      "WeatherFeels",
+      "WeatherUv",
+      "WeatherHumidity",
       "WeatherSunrise",
       "WeatherSunset",
       "WeatherValid",
@@ -82,7 +88,7 @@
           "file": "fonts/source/Rajdhani-SemiBold.ttf",
           "name": "RAJDHANI_SMALL",
           "type": "font",
-          "characterRegex": "[0-9 %\\-.:°ABCDEFGHIKLMNOPRSTUWYZ]",
+          "characterRegex": "[A-Z0-9 %\\-.:°/]",
           "pixelHeight": 18
         },
         {
@@ -291,6 +297,12 @@
         {
           "file": "images/bz_85.png",
           "name": "BZ_C85",
+          "type": "bitmap",
+          "memoryFormat": "4bitpalette"
+        },
+        {
+          "file": "images/bz_86.png",
+          "name": "BZ_C86",
           "type": "bitmap",
           "memoryFormat": "4bitpalette"
         },

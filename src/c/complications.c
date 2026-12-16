@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 
+#include "phone.h"
 #include "settings.h"
 #include "weather.h"
 
@@ -21,7 +22,7 @@ static void step_text(char *buffer, size_t size) {
 
 static void distance_text(char *buffer, size_t size) {
   int meters = (int)health_service_sum_today(HealthMetricWalkedDistanceMeters);
-  if (g_settings.celsius) {
+  if (!settings_uses_miles()) {
     if (meters >= 10000) {
       snprintf(buffer, size, "DIS %dKM", meters / 1000);
     } else {
@@ -109,6 +110,59 @@ void complication_build_text(uint8_t type, char *buffer, size_t size,
     case COMP_CONDITION:
       snprintf(buffer, size, "%s", weather_condition_text());
       break;
+    case COMP_FEELS:
+      weather_format_feels(buffer, size);
+      break;
+    case COMP_UV:
+      if (g_weather.valid && g_weather.uv >= 0) {
+        snprintf(buffer, size, "UV %d", (int)g_weather.uv);
+      } else {
+        snprintf(buffer, size, "UV --");
+      }
+      break;
+    case COMP_HUMIDITY:
+      if (g_weather.valid && g_weather.humidity >= 0) {
+        snprintf(buffer, size, "HUM %d%%", (int)g_weather.humidity);
+      } else {
+        snprintf(buffer, size, "HUM --");
+      }
+      break;
+    case COMP_PHONE_BATTERY: {
+      int battery = phone_battery();
+      if (battery < 0) {
+        snprintf(buffer, size, "PHN --");
+      } else {
+        snprintf(buffer, size, "PHN %d%%", battery);
+      }
+      break;
+    }
+    case COMP_ALARM: {
+      time_t next;
+      if (!alarm_service_peek_next(&next)) {
+        snprintf(buffer, size, "ALM --");
+        break;
+      }
+      struct tm *alarm = localtime(&next);
+      if (!alarm) {
+        snprintf(buffer, size, "ALM --");
+        break;
+      }
+      char time[12];
+      if (clock_is_24h_style()) {
+        snprintf(time, sizeof(time), "%02d:%02d", alarm->tm_hour,
+                 alarm->tm_min);
+      } else {
+        char suffix = alarm->tm_hour < 12 ? 'A' : 'P';
+        int h12 = alarm->tm_hour % 12;
+        if (h12 == 0) {
+          h12 = 12;
+        }
+        snprintf(time, sizeof(time), "%d:%02d%c", h12, alarm->tm_min,
+                 suffix);
+      }
+      snprintf(buffer, size, "ALM %s", time);
+      break;
+    }
     case COMP_DISTANCE:
       distance_text(buffer, size);
       break;
