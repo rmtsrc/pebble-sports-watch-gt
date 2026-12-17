@@ -2,8 +2,6 @@
 
 #include "bezel_font_data.h"
 
-#include <stdlib.h>
-
 #define CX 130
 #define CY 130
 
@@ -14,7 +12,6 @@
 #define SMALL_LINE 18
 #define SMALL_INK_BOTTOM 18
 #define BEZEL_RADIUS 118
-#define BEZEL_STRAIGHT_RADIUS 116
 #define HATCH_HEIGHT 74
 
 #define PER_CHAR_TRIG 1540  // 4.70 * PI / 100 radians in Pebble trig units
@@ -24,9 +21,17 @@ static GFont s_big;
 static GFont s_mid;
 static GFont s_small;
 static GBitmap *s_hatch;
-static GBitmap *s_bezel_bitmaps[BEZEL_GLYPH_COUNT];
-static GColor *s_glyph_palettes[BEZEL_GLYPH_COUNT];
-static uint32_t s_glyph_tint_argb;
+
+#define BEZEL_MAX_DRAW_ITEMS 128
+typedef struct {
+  uint8_t glyph;
+  uint8_t angle_index;
+  int16_t x, y;
+} BezelDrawItem;
+
+static BezelDrawItem s_bezel_items[BEZEL_MAX_DRAW_ITEMS];
+static int s_bezel_item_count;
+static GColor s_bezel_color;
 
 static int text_width(GFont font, const char *text) {
   GRect box = GRect(0, 0, 300, 200);
@@ -40,7 +45,7 @@ static int bezel_glyph_index(uint8_t code) {
     code = 0xB0;  // strings use ^ as the degree placeholder
   }
   for (uint32_t i = 0; i < BEZEL_GLYPH_COUNT; i++) {
-    if (s_bezel_glyphs[i].code == code) {
+    if (s_bezel_codes[i] == code) {
       return (int)i;
     }
   }
@@ -56,50 +61,13 @@ static int palette_size(GBitmap *bitmap) {
   }
 }
 
-static void tint_glyphs(GColor color) {
-  if (color.argb == s_glyph_tint_argb) {
-    return;
-  }
-  for (uint32_t i = 0; i < BEZEL_GLYPH_COUNT; i++) {
-    GBitmap *bitmap = s_bezel_bitmaps[i];
-    if (!bitmap) {
-      continue;
-    }
-    int count = palette_size(bitmap);
-    GColor *old = gbitmap_get_palette(bitmap);
-    if (count <= 0 || !old) {
-      continue;
-    }
-    GColor *palette = s_glyph_palettes[i];
-    if (!palette) {
-      palette = malloc(sizeof(GColor) * count);
-      if (!palette) {
-        continue;
-      }
-      s_glyph_palettes[i] = palette;
-    }
-    for (int j = 0; j < count; j++) {
-      GColor8 tinted = color;
-      tinted.a = old[j].a;
-      palette[j] = tinted;
-    }
-    gbitmap_set_palette(bitmap, palette, false);
-  }
-  s_glyph_tint_argb = color.argb;
-}
-
 void font_init(void) {
   s_big = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_RAJDHANI_BIG));
   s_mid = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_RAJDHANI_MID));
   s_small = fonts_load_custom_font(
       resource_get_handle(RESOURCE_ID_RAJDHANI_SMALL));
   s_hatch = gbitmap_create_with_resource(RESOURCE_ID_HATCH);
-  s_glyph_tint_argb = 0;
-  for (uint32_t i = 0; i < BEZEL_GLYPH_COUNT; i++) {
-    s_glyph_palettes[i] = NULL;
-    s_bezel_bitmaps[i] = gbitmap_create_with_resource(s_bezel_glyphs[i].resource);
-  }
-  tint_glyphs(GColorWhite);
+  s_bezel_item_count = 0;
 }
 
 void font_deinit(void) {
@@ -118,16 +86,6 @@ void font_deinit(void) {
   if (s_hatch) {
     gbitmap_destroy(s_hatch);
     s_hatch = NULL;
-  }
-  for (uint32_t i = 0; i < BEZEL_GLYPH_COUNT; i++) {
-    if (s_bezel_bitmaps[i]) {
-      gbitmap_destroy(s_bezel_bitmaps[i]);
-      s_bezel_bitmaps[i] = NULL;
-    }
-    if (s_glyph_palettes[i]) {
-      free(s_glyph_palettes[i]);
-      s_glyph_palettes[i] = NULL;
-    }
   }
 }
 
@@ -239,21 +197,50 @@ static int kerning(char c) {
   }
 }
 
-static void draw_bezel_glyph(GContext *ctx, int glyph_index, int x, int y,
-                             int rotation_deg) {
-  if (glyph_index < 0 || !s_bezel_bitmaps[glyph_index]) {
+static uint8_t bezel_angle_bucket(int rotation_deg) {
+  rotation_deg = ((rotation_deg % 360) + 360) % 360;
+  if (rotation_deg > 180) {
+    rotation_deg -= 360;
+  }
+  if (rotation_deg < BEZEL_ANGLE_MIN) {
+    rotation_deg = BEZEL_ANGLE_MIN;
+  }
+  int max_deg = BEZEL_ANGLE_MIN +
+                BEZEL_ANGLE_STEP * (BEZEL_ANGLE_COUNT - 1);
+  if (rotation_deg > max_deg) {
+    rotation_deg = max_deg;
+  }
+  int index = (rotation_deg - BEZEL_ANGLE_MIN + BEZEL_ANGLE_STEP / 2) /
+              BEZEL_ANGLE_STEP;
+  if (index < 0) {
+    index = 0;
+  } else if (index >= BEZEL_ANGLE_COUNT) {
+    index = BEZEL_ANGLE_COUNT - 1;
+  }
+  return (uint8_t)index;
+}
+
+static void queue_bezel_glyph(uint8_t code, int x, int y,
+                              int rotation_deg) {
+  int glyph_index = bezel_glyph_index(code);
+  if (glyph_index < 0 || s_bezel_item_count >= BEZEL_MAX_DRAW_ITEMS) {
     return;
   }
-  const BezelGlyph *glyph = &s_bezel_glyphs[glyph_index];
-  rotation_deg = ((rotation_deg % 360) + 360) % 360;
-  int rotation = rotation_deg * TRIG_MAX_ANGLE / 360;
-  graphics_draw_rotated_bitmap(ctx, s_bezel_bitmaps[glyph_index],
-                               GPoint(glyph->w / 2, glyph->h / 2),
-                               rotation, GPoint(x, y));
+  BezelDrawItem *item = &s_bezel_items[s_bezel_item_count++];
+  item->glyph = (uint8_t)glyph_index;
+  item->angle_index = bezel_angle_bucket(rotation_deg);
+  item->x = (int16_t)x;
+  item->y = (int16_t)y;
+}
+
+void font_arc_begin(void) {
+  s_bezel_item_count = 0;
 }
 
 void font_draw_arc(GContext *ctx, const char *text, int slot_angle,
-                     GColor color) {
+                   GColor color) {
+  (void)ctx;
+  s_bezel_color = color;
   if (!text || !*text) {
     return;
   }
@@ -270,47 +257,6 @@ void font_draw_arc(GContext *ctx, const char *text, int slot_angle,
   // clear the tick markers on either side.
   int span = total > BEZEL_MAX_SPAN ? BEZEL_MAX_SPAN : total;
   int last = -span / 2;
-
-  graphics_context_set_compositing_mode(ctx, GCompOpSet);
-  tint_glyphs(color);
-
-  // At 12 and 6 the two characters straddling the centre stay upright, while
-  // the outer characters follow the bezel curve like the other labels.
-  if (slot_angle == 0 || slot_angle == 180) {
-    int32_t half = span / 2;
-    for (const char *p = text; *p; p++) {
-      int ra = PER_CHAR_TRIG * kerning(*p) / 100;
-      if (total > BEZEL_MAX_SPAN) {
-        ra = ra * BEZEL_MAX_SPAN / total;
-      }
-      if (ra == 0) {
-        continue;
-      }
-      last += ra;
-      int center = last - ra / 2;
-      int angle = base_trig + center * sign;
-      int32_t s = sin_lookup(angle);
-      int32_t c = cos_lookup(angle);
-      int x = CX + BEZEL_STRAIGHT_RADIUS * c / TRIG_MAX_RATIO;
-      int y = CY + BEZEL_STRAIGHT_RADIUS * s / TRIG_MAX_RATIO;
-
-      // The two characters straddling 12/6 stay upright. The outer
-      // characters wrap around the bezel with the rest of the circle.
-      int32_t frac = half ? (int32_t)center * 256 / half : 0;
-      int32_t af = frac < 0 ? -frac : frac;
-      int32_t weight = 0;
-      if (af > 64) {
-        weight = (af - 64) * 256 / (256 - 64);
-      }
-      int rot = (int)((int32_t)center * sign * 360 / TRIG_MAX_ANGLE) * 90 /
-                100 * (int)weight / 256;
-
-      if (*p != ' ') {
-        draw_bezel_glyph(ctx, bezel_glyph_index((uint8_t)*p), x, y, rot);
-      }
-    }
-    return;
-  }
 
   for (const char *p = text; *p; p++) {
     int ra = PER_CHAR_TRIG * kerning(*p) / 100;
@@ -332,7 +278,6 @@ void font_draw_arc(GContext *ctx, const char *text, int slot_angle,
     } else {
       rotation_deg = angle_deg - 90;
     }
-    rotation_deg = ((rotation_deg % 360) + 360) % 360;
 
     if (*p == ' ') {
       continue;
@@ -343,8 +288,67 @@ void font_draw_arc(GContext *ctx, const char *text, int slot_angle,
     int x = CX + BEZEL_RADIUS * c / TRIG_MAX_RATIO;
     int y = CY + BEZEL_RADIUS * s / TRIG_MAX_RATIO;
 
-    draw_bezel_glyph(ctx, bezel_glyph_index((uint8_t)*p), x, y,
-                     rotation_deg);
+    queue_bezel_glyph((uint8_t)*p, x, y, rotation_deg);
   }
 }
 
+void font_arc_flush(GContext *ctx) {
+  if (s_bezel_item_count == 0) {
+    return;
+  }
+  graphics_context_set_compositing_mode(ctx, GCompOpSet);
+  for (int angle_index = 0; angle_index < BEZEL_ANGLE_COUNT; angle_index++) {
+    bool needed = false;
+    for (int i = 0; i < s_bezel_item_count; i++) {
+      if (s_bezel_items[i].angle_index == angle_index) {
+        needed = true;
+        break;
+      }
+    }
+    if (!needed) {
+      continue;
+    }
+    GBitmap *atlas =
+        gbitmap_create_with_resource(s_bezel_atlas_resources[angle_index]);
+    if (!atlas) {
+      continue;
+    }
+    GColor palette[16];
+    int count = palette_size(atlas);
+    GColor *old = gbitmap_get_palette(atlas);
+    if (count > 16) {
+      count = 16;
+    }
+    for (int j = 0; j < count; j++) {
+      GColor tinted = s_bezel_color;
+      if (old) {
+        tinted.a = old[j].a;
+      }
+      palette[j] = tinted;
+    }
+    gbitmap_set_palette(atlas, palette, false);
+
+    for (int i = 0; i < s_bezel_item_count; i++) {
+      const BezelDrawItem *item = &s_bezel_items[i];
+      if (item->angle_index != angle_index) {
+        continue;
+      }
+      const BezelGlyphMetric *metric =
+          &s_bezel_metrics[angle_index][item->glyph];
+      if (!metric->w || !metric->h) {
+        continue;
+      }
+      GBitmap *glyph = gbitmap_create_as_sub_bitmap(
+          atlas, GRect(metric->x, metric->y, metric->w, metric->h));
+      if (!glyph) {
+        continue;
+      }
+      graphics_draw_bitmap_in_rect(
+          ctx, glyph,
+          GRect(item->x + metric->dx, item->y + metric->dy,
+                metric->w, metric->h));
+      gbitmap_destroy(glyph);
+    }
+    gbitmap_destroy(atlas);
+  }
+}

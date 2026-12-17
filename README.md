@@ -52,13 +52,14 @@ the bezel — while adapting it to the 260 × 260 colour Pebble Round 2 display.
   hatching, and choosing text, marker/date rule and weather-icon colours from
   the Pebble OS accent palette. Defaults are white text, red markers/rule and
   yellow weather icon.
-- The bezel labels use Rajdhani SemiBold glyphs rendered as 8-bit
-  anti-aliased bitmaps and rotated at draw time with Pebble's rotated-bitmap
-  renderer, so they stay legible on the steep side positions. The 12 and 6 o'clock labels stay level in
-  the centre and ease into the bezel curve at their ends; the other four
-  positions follow the curve. The guide ring opens by about 15 px at each
-  red marker and is omitted entirely between 1 and 3 o'clock, matching
-  Infocal's digital layout.
+- The bezel labels use Rajdhani SemiBold glyphs pre-rendered at 3° rotation
+  steps from -90° to +90° — mirroring Infocal's per-angle font pages — and
+  packed into small 2-bit anti-aliased atlases, so they are drawn unrotated
+  instead of being rotated pixel-by-pixel at draw time. Every label, including
+  12 and 6 o'clock, follows the bezel curve with each glyph rotated to the
+  tangent at its position. The guide ring opens by about 15 px at each red
+  marker and is omitted entirely between 1 and 3 o'clock, matching Infocal's
+  digital layout.
 
 The heart-rate history arc from the original watchface is omitted because the
 Pebble Round 2 has no heart-rate sensor.
@@ -171,13 +172,13 @@ resources/fonts/source/
   Rajdhani-SemiBold.ttf  the Rajdhani face used by Infocal
   OFL.txt                SIL Open Font License
 resources/images/
-  bz_*.png          individual transparent bezel glyphs
+  bz_a*.png         pre-rotated bezel glyph atlases (61 angles)
   hatch.png         Infocal's hatch glyph
 tools/
-  gen_bitmap_fonts.py  regenerates bezel glyphs and the hatch bitmap
+  gen_bitmap_fonts.py  regenerates the bezel atlases and the hatch bitmap
 ```
 
-Regenerate the bezel bitmaps after changing the source sheet:
+Regenerate the bezel atlases after changing the source sheet or size:
 
 ```sh
 # uses freetype-py from the Pebble SDK's Python environment

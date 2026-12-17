@@ -23,8 +23,12 @@ void font_draw_minutes(GContext *ctx, const char *text, int right_x,
 void font_draw_small(GContext *ctx, const char *text, int align_x,
                        int baseline_y, GTextAlignment align, GColor color);
 
-// Bezel text using the generated glyph bitmaps. `slot_angle` uses the
-// watchface convention: 0 = 12 o'clock, clockwise.
+// Bezel text using the generated pre-rotated glyph atlases. Queue all slots
+// between font_arc_begin() and font_arc_flush() so each rotated atlas is
+// loaded only once per redraw. `slot_angle` uses the watchface convention:
+// 0 = 12 o'clock, clockwise.
+void font_arc_begin(void);
 void font_draw_arc(GContext *ctx, const char *text, int slot_angle,
                      GColor color);
+void font_arc_flush(GContext *ctx);
 

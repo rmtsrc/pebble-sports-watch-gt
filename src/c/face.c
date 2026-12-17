@@ -190,9 +190,11 @@ void face_draw_static(GContext *ctx, struct tm *now, bool quiet) {
   if (!quiet) {
     draw_ring(ctx);
     draw_ticks(ctx);
+    font_arc_begin();
     for (int i = 0; i < SLOT_COUNT; i++) {
       face_draw_bezel_slot(ctx, i, now);
     }
+    font_arc_flush(ctx);
   }
 
   draw_hours(ctx, now);
