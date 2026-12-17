@@ -34,7 +34,26 @@ static void weather_save(void) {
   persist_write_data(WEATHER_PERSIST_KEY, &g_weather, sizeof(g_weather));
 }
 
+static bool weather_equal(const WeatherData *a, const WeatherData *b) {
+  return a->version == b->version &&
+         a->valid == b->valid &&
+         a->is_day == b->is_day &&
+         a->condition == b->condition &&
+         a->temp_c == b->temp_c &&
+         a->high_c == b->high_c &&
+         a->low_c == b->low_c &&
+         a->feels_c == b->feels_c &&
+         a->precip == b->precip &&
+         a->wind_kph == b->wind_kph &&
+         a->wind_deg == b->wind_deg &&
+         a->uv == b->uv &&
+         a->humidity == b->humidity &&
+         a->sunrise_min == b->sunrise_min &&
+         a->sunset_min == b->sunset_min;
+}
+
 bool weather_handle_message(DictionaryIterator *iter) {
+  WeatherData old = g_weather;
   bool touched = false;
   Tuple *t = dict_read_first(iter);
   while (t) {
@@ -83,10 +102,11 @@ bool weather_handle_message(DictionaryIterator *iter) {
     }
     t = dict_read_next(iter);
   }
-  if (touched) {
+  if (touched && !weather_equal(&old, &g_weather)) {
     weather_save();
+    return true;
   }
-  return touched;
+  return false;
 }
 
 static int c_to_display(int c) {

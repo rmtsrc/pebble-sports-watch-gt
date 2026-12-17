@@ -32,6 +32,7 @@ void phone_load(void) {
 }
 
 bool phone_handle_message(DictionaryIterator *iter) {
+  PhoneState old = s_phone;
   bool touched = false;
   Tuple *t = dict_read_first(iter);
   while (t) {
@@ -49,10 +50,12 @@ bool phone_handle_message(DictionaryIterator *iter) {
     }
     t = dict_read_next(iter);
   }
-  if (touched) {
+  if (touched &&
+      (old.valid != s_phone.valid || old.battery != s_phone.battery)) {
     persist_write_data(PHONE_PERSIST_KEY, &s_phone, sizeof(s_phone));
+    return true;
   }
-  return touched;
+  return false;
 }
 
 int phone_battery(void) {

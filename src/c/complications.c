@@ -16,6 +16,29 @@ static const char *k_month_short_names[12] = {
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
     "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
 
+static BatteryChargeState s_battery_state;
+static bool s_battery_state_valid;
+
+static void battery_state_callback(BatteryChargeState state) {
+  s_battery_state = state;
+  s_battery_state_valid = true;
+}
+
+void complications_init(void) {
+  s_battery_state = battery_state_service_peek();
+  s_battery_state_valid = true;
+  battery_state_service_subscribe(battery_state_callback);
+}
+
+void complications_deinit(void) {
+  battery_state_service_unsubscribe();
+}
+
+bool complication_is_health(uint8_t type) {
+  return type == COMP_STEPS || type == COMP_DISTANCE ||
+         type == COMP_CALORIES || type == COMP_ACTIVE_MIN;
+}
+
 static void step_text(char *buffer, size_t size) {
   int steps = (int)health_service_sum_today(HealthMetricStepCount);
   if (steps >= 1000) {
@@ -55,7 +78,9 @@ void complication_build_text(uint8_t type, char *buffer, size_t size,
 
   switch (type) {
     case COMP_BATTERY: {
-      BatteryChargeState state = battery_state_service_peek();
+      BatteryChargeState state = s_battery_state_valid
+                                     ? s_battery_state
+                                     : battery_state_service_peek();
       snprintf(buffer, size, "%s %d%%",
                state.is_charging ? "CHG" : "BAT", state.charge_percent);
       break;

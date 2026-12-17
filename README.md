@@ -137,20 +137,28 @@ including the ring gaps, bold minutes and the above/below centre blocks.
 
 ## Low-power redraws
 
-The face is split into two layers to keep minute ticks cheap:
+Pebble redraws the whole window whenever any layer is marked dirty, so the
+face uses a single full-screen layer and caches the mostly-static part of it:
 
-- A full-screen static layer holds the ring, bezel labels, hatch, hours, date
-  and the above/below complications. It is only redrawn when the hour, the
-  date, or a visible complication value changes.
-- A small transparent layer holds the minute digits. It is the only layer
-  repainted every minute, so a normal minute tick touches under 6% of the
-  screen instead of the whole face.
+- The ring, bezel labels, hatch, hours, date and the above/below complications
+  are rendered once into an 8-bit static frame cache. A normal minute tick
+  just blits that cached frame and draws the minute digits; it does not reload
+  the bezel atlases or re-render the other elements.
+- The cache is rebuilt only on the minute tick when the hour, the date, Quiet
+  Time or a visible complication value changed, or immediately when settings
+  are saved from the config page.
 
 Complication strings are cached, so incoming weather or health data that does
-not change the visible text leaves the face untouched. During Quiet Time the
-static layer is left alone except when the hour or date changes, and
-complication data is not read or rebuilt. There are no per-second or motion wakeups; the
-tick timer is subscribed to minutes only.
+not change the visible text leaves the face untouched. Weather, phone battery,
+Bluetooth connection, Quiet Time and focus changes all just mark the face as
+pending; they are coalesced into the next minute tick so automatic repaints
+happen at most once per minute. During Quiet Time complication data is not
+read or rebuilt, and hidden complication updates do not schedule a repaint.
+Health metrics are queried at most once every five minutes, battery state is
+delivered by the battery service callback instead of being polled, and
+identical weather or phone-battery messages do not write to persistent
+storage. There are no per-second or motion wakeups; the tick timer is
+subscribed to minutes only.
 
 ## Project layout
 
@@ -158,7 +166,7 @@ tick timer is subscribed to minutes only.
 src/c/
   main.c            app, services, AppMessage, persistence
   face.c            watchface layout and bezel rendering
-  font.c/.h  Rajdhani fonts, rotated bezel glyphs, hatch bitmap
+  font.c/.h  Rajdhani fonts, pre-rotated bezel atlases, hatch bitmap
   bezel_font_data.h generated bezel glyph metrics/resources
   complications.c   complication value formatting
   weather.c/.h      weather/sun state and formatting
