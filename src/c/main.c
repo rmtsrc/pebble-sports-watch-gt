@@ -5,6 +5,7 @@
 #include "complications.h"
 #include "face.h"
 #include "font.h"
+#include "phone.h"
 #include "settings.h"
 #include "weather.h"
 
@@ -12,15 +13,28 @@ static Window *s_window;
 static struct tm s_now;
 static bool s_quiet;
 
-// The static layer holds everything that changes at most once an hour (or on
-// a data update). The minutes layer is the only thing redrawn every minute.
-static Layer *s_static_layer;
-static Layer *s_minutes_layer;
+// Pebble redraws the whole window whenever any layer is marked dirty, so a
+// single layer draws the face. The mostly-static content is cached in an
+// 8-bit bitmap and only rebuilt when that content actually changes; normal
+// minute ticks just blit the cache and redraw the minute digits.
+static Layer *s_face_layer;
+static GBitmap *s_static_cache;
+static bool s_static_cache_valid;
 
 static char s_cache_above[40];
 static char s_cache_below[40];
 static char s_cache_bezel[SLOT_COUNT][40];
 static bool s_cache_valid;
+// Asynchronous updates only flag work for the next minute tick. This keeps
+// redraws to at most one per minute, plus immediate repaints for settings.
+static bool s_pending_refresh;
+static bool s_pending_connection_refresh;
+
+// Health metrics are comparatively expensive to query. They change slowly
+// enough to refresh on a slower cadence than the minute display; the value is
+// still redrawn only on the minute tick.
+#define HEALTH_REFRESH_MINUTES 5
+static uint8_t s_health_minutes_left;
 
 static void prv_update_time(void) {
   time_t now = time(NULL);
@@ -31,14 +45,15 @@ static void prv_update_time(void) {
 }
 
 static void mark_static(void) {
-  if (s_static_layer) {
-    layer_mark_dirty(s_static_layer);
+  s_static_cache_valid = false;
+  if (s_face_layer) {
+    layer_mark_dirty(s_face_layer);
   }
 }
 
 static void mark_minutes(void) {
-  if (s_minutes_layer) {
-    layer_mark_dirty(s_minutes_layer);
+  if (s_face_layer) {
+    layer_mark_dirty(s_face_layer);
   }
 }
 
@@ -56,14 +71,14 @@ static void build_center_text(uint8_t type, char *buf, size_t size) {
   complication_build_text(type, buf, size, &s_now);
 }
 
-// Rebuild the cached strings and only dirty the static layer when something
-// visible actually changed. This avoids a full repaint on every data message.
-static void update_dynamic_layers(void) {
+// Rebuild the cached strings and report whether the static content needs a
+// repaint. The caller decides when to actually schedule that repaint.
+static bool update_dynamic_layers(void) {
   // While Quiet Time hides the complications there is no reason to query the
   // battery or health services, build strings, or repaint the static layer.
   if (s_quiet) {
     s_cache_valid = false;
-    return;
+    return false;
   }
   if (!s_cache_valid) {
     for (int i = 0; i < SLOT_COUNT; i++) {
@@ -75,13 +90,25 @@ static void update_dynamic_layers(void) {
     build_center_text(g_settings.below, s_cache_below,
                       sizeof(s_cache_below));
     s_cache_valid = true;
-    mark_static();
-    return;
+    s_health_minutes_left = HEALTH_REFRESH_MINUTES - 1;
+    return true;
+  }
+
+  bool refresh_health = false;
+  if (s_health_minutes_left == 0) {
+    refresh_health = true;
+    s_health_minutes_left = HEALTH_REFRESH_MINUTES - 1;
+  } else {
+    s_health_minutes_left--;
   }
 
   bool changed = false;
   for (int i = 0; i < SLOT_COUNT; i++) {
     if (i == 1) continue;
+    uint8_t type = g_settings.slots[i];
+    if (!refresh_health && complication_is_health(type)) {
+      continue;
+    }
     char text[40];
     build_slot_text(i, text, sizeof(text));
     if (strcmp(text, s_cache_bezel[i]) != 0) {
@@ -91,44 +118,105 @@ static void update_dynamic_layers(void) {
   }
 
   char text[40];
-  build_center_text(g_settings.above, text, sizeof(text));
-  if (strcmp(text, s_cache_above) != 0) {
-    strcpy(s_cache_above, text);
-    changed = true;
+  if (refresh_health || !complication_is_health(g_settings.above)) {
+    build_center_text(g_settings.above, text, sizeof(text));
+    if (strcmp(text, s_cache_above) != 0) {
+      strcpy(s_cache_above, text);
+      changed = true;
+    }
   }
 
-  build_center_text(g_settings.below, text, sizeof(text));
-  if (strcmp(text, s_cache_below) != 0) {
-    strcpy(s_cache_below, text);
-    changed = true;
+  if (refresh_health || !complication_is_health(g_settings.below)) {
+    build_center_text(g_settings.below, text, sizeof(text));
+    if (strcmp(text, s_cache_below) != 0) {
+      strcpy(s_cache_below, text);
+      changed = true;
+    }
   }
 
-  if (changed) {
-    mark_static();
-  }
+  return changed;
 }
 
-static void static_update_proc(Layer *layer, GContext *ctx) {
-  face_draw_static(ctx, &s_now, s_quiet);
+static void cache_static_frame(Layer *layer, GContext *ctx) {
+  if (!s_static_cache) {
+    return;
+  }
+  Layer *root = window_get_root_layer(layer_get_window(layer));
+  GRect root_frame = layer_get_frame(root);
+  // Only capture when the window is fully settled; during transitions the
+  // root layer origin can be off-screen.
+  if (root_frame.origin.x != 0 || root_frame.origin.y != 0) {
+    return;
+  }
+  GBitmap *fb = graphics_capture_frame_buffer(ctx);
+  if (!fb) {
+    return;
+  }
+  GRect fb_bounds = gbitmap_get_bounds(fb);
+  GRect cache_bounds = gbitmap_get_bounds(s_static_cache);
+  int w = cache_bounds.size.w;
+  int h = cache_bounds.size.h;
+  if (fb_bounds.size.w < w || fb_bounds.size.h < h) {
+    graphics_release_frame_buffer(ctx, fb);
+    return;
+  }
+  uint8_t *dst = gbitmap_get_data(s_static_cache);
+  int dst_row = gbitmap_get_bytes_per_row(s_static_cache);
+  // Gabbro's framebuffer is circular (8BitCircular) with per-row valid x
+  // ranges. Start from an opaque black rectangle and copy the valid pixels.
+  GColor black = GColorBlack;
+  for (int y = 0; y < h; y++) {
+    memset(dst + y * dst_row, black.argb, dst_row);
+  }
+  if (gbitmap_get_format(fb) == GBitmapFormat8BitCircular) {
+    for (int y = 0; y < h; y++) {
+      GBitmapDataRowInfo info = gbitmap_get_data_row_info(fb, (uint16_t)y);
+      int x0 = info.min_x < 0 ? 0 : info.min_x;
+      int x1 = info.max_x >= w ? w - 1 : info.max_x;
+      if (x0 <= x1) {
+        memcpy(dst + y * dst_row + x0, info.data + x0, x1 - x0 + 1);
+      }
+    }
+  } else {
+    const uint8_t *src = gbitmap_get_data(fb);
+    int src_row = gbitmap_get_bytes_per_row(fb);
+    int copy_w = src_row < w ? src_row : w;
+    for (int y = 0; y < h; y++) {
+      memcpy(dst + y * dst_row, src + y * src_row, copy_w);
+    }
+  }
+  graphics_release_frame_buffer(ctx, fb);
+  s_static_cache_valid = true;
 }
 
-static void minutes_update_proc(Layer *layer, GContext *ctx) {
-  face_draw_minutes(ctx, &s_now, layer_get_frame(layer).origin);
+static void face_update_proc(Layer *layer, GContext *ctx) {
+  if (s_static_cache_valid && s_static_cache) {
+    graphics_draw_bitmap_in_rect(
+        ctx, s_static_cache,
+        GRect(0, 0, layer_get_bounds(layer).size.w,
+              layer_get_bounds(layer).size.h));
+  } else {
+    face_draw_static(ctx, &s_now, s_quiet);
+    cache_static_frame(layer, ctx);
+  }
+  face_draw_minutes(ctx, &s_now, GPoint(0, 0));
 }
 
 static void redraw_all(void) {
-  mark_static();
-  mark_minutes();
+  s_static_cache_valid = false;
+  if (s_face_layer) {
+    layer_mark_dirty(s_face_layer);
+  }
 }
 
-static void refresh_quiet(void) {
+static bool refresh_quiet(void) {
   bool quiet = quiet_time_is_active();
   if (quiet == s_quiet) {
-    return;
+    return false;
   }
   s_quiet = quiet;
   s_cache_valid = false;
-  mark_static();
+  return true;
 }
 
 static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
@@ -137,30 +225,38 @@ static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
                       tick_time->tm_wday != s_now.tm_wday;
   s_now = *tick_time;
 
-  refresh_quiet();
+  bool quiet_changed = refresh_quiet();
+  bool dynamic_changed = update_dynamic_layers();
+  bool pending_refresh = s_pending_refresh;
+  bool pending_connection = s_pending_connection_refresh;
+  s_pending_refresh = false;
+  s_pending_connection_refresh = false;
 
-  // Minutes are redrawn every minute. The static layer only needs a repaint
-  // when the hour or date changes, or when a visible complication changes.
+  // Minutes are redrawn every minute. The static layer is also only repainted
+  // here, once per minute at most, when something visible changed.
   mark_minutes();
-  update_dynamic_layers();
-  if (hour_changed || date_changed) {
+  if (hour_changed || date_changed || quiet_changed ||
+      dynamic_changed || pending_refresh || pending_connection) {
     mark_static();
   }
 }
 
 static void focus_handler(bool in_focus) {
   if (in_focus) {
-    prv_update_time();
-    refresh_quiet();
-    s_cache_valid = false;
-    update_dynamic_layers();
-    redraw_all();
+    // Do not repaint for focus changes; the next minute tick picks up any
+    // change in Quiet Time state, hour/date, or pending data. s_now is left
+    // alone so the next tick still detects an hour/date change that happened
+    // while the face was unfocused.
+    if (refresh_quiet()) {
+      s_pending_refresh = true;
+    }
   }
 }
 
 static void connection_handler(bool connected) {
   (void)connected;
-  mark_static();
+  // Defer the redraw to the next minute tick.
+  s_pending_connection_refresh = true;
 }
 
 static void send_config_snapshot(void) {
@@ -174,7 +270,6 @@ static void send_config_snapshot(void) {
   dict_write_int32(iter, MESSAGE_KEY_Slot6, g_settings.slots[3]);
   dict_write_int32(iter, MESSAGE_KEY_Slot8, g_settings.slots[4]);
   dict_write_int32(iter, MESSAGE_KEY_Slot10, g_settings.slots[5]);
-  dict_write_int32(iter, MESSAGE_KEY_UseCelsius, g_settings.celsius ? 1 : 0);
   dict_write_int32(iter, MESSAGE_KEY_ShowRing, g_settings.show_ring ? 1 : 0);
   dict_write_int32(iter, MESSAGE_KEY_HatchHours, g_settings.hatch_hours ? 1 : 0);
   dict_write_int32(iter, MESSAGE_KEY_SlotAbove, g_settings.above);
@@ -182,7 +277,8 @@ static void send_config_snapshot(void) {
   dict_write_int32(iter, MESSAGE_KEY_TextColor, g_settings.text_color);
   dict_write_int32(iter, MESSAGE_KEY_AccentColor, g_settings.accent_color);
   dict_write_int32(iter, MESSAGE_KEY_WeatherIconColor, g_settings.icon_color);
-  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 3);
+  dict_write_int32(iter, MESSAGE_KEY_DateBlock, g_settings.date_block);
+  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 6);
   app_message_outbox_send();
 }
 
@@ -217,8 +313,14 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     } else if (t->key == MESSAGE_KEY_Slot10) {
       g_settings.slots[5] = t->value->int32;
       changed = true;
-    } else if (t->key == MESSAGE_KEY_UseCelsius) {
-      g_settings.celsius = t->value->int32 != 0;
+    } else if (t->key == MESSAGE_KEY_UnitsTemp) {
+      g_settings.temp_f = t->value->int32 != 0;
+      changed = true;
+    } else if (t->key == MESSAGE_KEY_UnitsDistance) {
+      g_settings.distance_mi = t->value->int32 != 0;
+      changed = true;
+    } else if (t->key == MESSAGE_KEY_UnitsWind) {
+      g_settings.wind_unit = t->value->int32;
       changed = true;
     } else if (t->key == MESSAGE_KEY_ShowRing) {
       g_settings.show_ring = t->value->int32 != 0;
@@ -241,6 +343,9 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     } else if (t->key == MESSAGE_KEY_WeatherIconColor) {
       g_settings.icon_color = t->value->int32;
       changed = true;
+    } else if (t->key == MESSAGE_KEY_DateBlock) {
+      g_settings.date_block = t->value->int32;
+      changed = true;
     }
     t = dict_read_next(iter);
   }
@@ -256,6 +361,15 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     if (g_settings.below >= COMP_COUNT) {
       g_settings.below = COMP_WEATHER;
     }
+    if (g_settings.temp_f > 1) {
+      g_settings.temp_f = 0;
+    }
+    if (g_settings.distance_mi > 1) {
+      g_settings.distance_mi = 0;
+    }
+    if (g_settings.wind_unit >= 4) {
+      g_settings.wind_unit = 0;
+    }
     if (g_settings.text_color >= COLOR_COUNT) {
       g_settings.text_color = COLOR_WHITE;
     }
@@ -265,14 +379,18 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     if (g_settings.icon_color >= COLOR_COUNT) {
       g_settings.icon_color = COLOR_YELLOW;
     }
+    if (g_settings.date_block >= DATE_BLOCK_COUNT) {
+      g_settings.date_block = DATE_BLOCK_DAY;
+    }
     settings_save();
   }
   return changed;
 }
 
 static void inbox_received(DictionaryIterator *iter, void *context) {
-  refresh_quiet();
+  bool quiet_changed = refresh_quiet();
   bool weather_changed = weather_handle_message(iter);
+  bool phone_changed = phone_handle_message(iter);
   bool settings_changed = apply_settings_message(iter);
 
   bool wants_config = false;
@@ -294,12 +412,19 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
     request_weather();
   }
   if (settings_changed) {
+    // User settings changes are the one immediate repaint path.
     s_cache_valid = false;
+    s_pending_refresh = false;
+    s_pending_connection_refresh = false;
     update_dynamic_layers();
     redraw_all();
-  } else if (weather_changed) {
-    s_cache_valid = false;
-    update_dynamic_layers();
+  } else if (quiet_changed ||
+             (!s_quiet && (weather_changed || phone_changed))) {
+    // Defer Quiet Time, weather and phone-battery changes to the next tick.
+    if (quiet_changed) {
+      s_cache_valid = false;
+    }
+    s_pending_refresh = true;
   }
 }
 
@@ -316,36 +441,39 @@ static void window_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   GRect bounds = layer_get_bounds(root);
 
-  s_static_layer = layer_create(bounds);
-  layer_set_update_proc(s_static_layer, static_update_proc);
-  layer_add_child(root, s_static_layer);
+  s_face_layer = layer_create(bounds);
+  layer_set_update_proc(s_face_layer, face_update_proc);
+  layer_add_child(root, s_face_layer);
 
-  // Only the minute digits live on their own layer. Keeping this frame tight
-  // means each minute tick repaints a small area instead of the whole face.
-  s_minutes_layer = layer_create(GRect(180, 60, 64, 62));
-  layer_set_update_proc(s_minutes_layer, minutes_update_proc);
-  layer_add_child(root, s_minutes_layer);
+  s_static_cache = gbitmap_create_blank(GSize(bounds.size.w, bounds.size.h),
+                                        GBitmapFormat8Bit);
+  s_static_cache_valid = false;
 
   s_quiet = quiet_time_is_active();
   s_cache_valid = false;
+  s_pending_refresh = false;
+  s_pending_connection_refresh = false;
   update_dynamic_layers();
   redraw_all();
 }
 
 static void window_unload(Window *window) {
-  if (s_minutes_layer) {
-    layer_destroy(s_minutes_layer);
-    s_minutes_layer = NULL;
+  if (s_face_layer) {
+    layer_destroy(s_face_layer);
+    s_face_layer = NULL;
   }
-  if (s_static_layer) {
-    layer_destroy(s_static_layer);
-    s_static_layer = NULL;
+  if (s_static_cache) {
+    gbitmap_destroy(s_static_cache);
+    s_static_cache = NULL;
   }
+  s_static_cache_valid = false;
 }
 
 static void init(void) {
   settings_load();
   weather_load();
+  phone_load();
+  complications_init();
   font_init();
   prv_update_time();
 
@@ -377,6 +505,7 @@ static void deinit(void) {
   tick_timer_service_unsubscribe();
   app_focus_service_unsubscribe();
   connection_service_unsubscribe();
+  complications_deinit();
   font_deinit();
   window_destroy(s_window);
 }

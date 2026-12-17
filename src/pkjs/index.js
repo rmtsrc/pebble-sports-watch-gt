@@ -1,16 +1,16 @@
 var configPage = require('./config_page');
-var SunCalc = require('./suncalc');
 
 var SETTINGS_CACHE_KEY = 'sports_watch_gt_settings';
-var LOCATION_CACHE_KEY = 'sports_watch_gt_location';
-var LAST_WEATHER_DATA_KEY = 'sports_watch_gt_weather';
 
-var MIN_FETCH_INTERVAL_MS = 10 * 60 * 1000;
-var WEATHER_REFRESH_MS = 20 * 60 * 1000;
 var CONFIG_SNAPSHOT_TIMEOUT_MS = 1200;
 
 var pendingConfig = null;
-var failures = 0;
+var weatherSubscription = null;
+var unitsSubscription = null;
+var phoneSubscription = null;
+var lastWeatherDict = null;
+var lastUnitsDict = null;
+var lastPhoneDict = null;
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -46,7 +46,13 @@ function cacheSettings(settings, merge) {
 }
 
 function openConfig(settings) {
-  var html = configPage.buildHtml(settings || loadSettings());
+  var view = clone(settings || loadSettings());
+  if (lastUnitsDict) {
+    view.UnitsTemp = lastUnitsDict.UnitsTemp;
+    view.UnitsDistance = lastUnitsDict.UnitsDistance;
+    view.UnitsWind = lastUnitsDict.UnitsWind;
+  }
+  var html = configPage.buildHtml(view);
   var url = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
   Pebble.openURL(url);
 }
@@ -74,185 +80,348 @@ function requestConfigSnapshot() {
 }
 
 // ------------------------------------------------------------------ weather
+//
+// Weather comes from the Pebble app's weather plugin (`weather/location`):
+// the built-in weather source or whichever weather plugin the user prefers.
+// This face never talks to a third-party weather service itself and holds no
+// Internet permission. The plugin platform handles fetching and caching
+// weather on the phone; the watch keeps its own persisted copy for offline
+// launches and instant display.
 
-function loadLocation() {
-  try {
-    var raw = localStorage.getItem(LOCATION_CACHE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch (err) {
-    return null;
+function textOf(property) {
+  if (!property) return null;
+  if (property.shortText && typeof property.shortText.text === 'string') {
+    return property.shortText.text;
   }
+  if (property.longText && typeof property.longText.text === 'string') {
+    return property.longText.text;
+  }
+  return null;
 }
 
-function storeLocation(lat, lon) {
-  localStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify({ lat: lat, lon: lon }));
-}
-
-function getLocation(callback) {
-  var cached = loadLocation();
-
-  function useCached() {
-    if (cached) {
-      callback(cached);
-    } else {
-      console.log('No location available for weather');
+function numericOf(property) {
+  if (!property) return null;
+  if (property.numericValue &&
+      typeof property.numericValue.value === 'number') {
+    return {
+      value: property.numericValue.value,
+      unit: property.numericValue.unit || ''
+    };
+  }
+  var text = textOf(property);
+  if (text !== null) {
+    var match = /-?\d+(?:\.\d+)?/.exec(text);
+    if (match) {
+      return { value: parseFloat(match[0]), unit: '' };
     }
   }
-
-  if (!navigator.geolocation) {
-    useCached();
-    return;
-  }
-
-  navigator.geolocation.getCurrentPosition(function (pos) {
-    var lat = pos.coords.latitude;
-    var lon = pos.coords.longitude;
-    storeLocation(lat, lon);
-    callback({ lat: lat, lon: lon });
-  }, function (err) {
-    console.log('Location lookup failed: ' + err.message);
-    useCached();
-  }, { timeout: 15000, maximumAge: 10 * 60 * 1000, enableHighAccuracy: false });
+  return null;
 }
 
-function sunMinutes(date) {
-  if (!date || isNaN(date.getTime())) {
+function timestampOf(property) {
+  if (property && property.timestamp &&
+      typeof property.timestamp.value === 'number') {
+    return property.timestamp.value;
+  }
+  return null;
+}
+
+function seriesTimestamps(property) {
+  var series = property && property.series;
+  if (!series || !series.timestamp ||
+      !Array.isArray(series.timestamp.values)) {
+    return [];
+  }
+  return series.timestamp.values;
+}
+
+function toCelsius(value, unit) {
+  if (unit === '°F' || unit === 'F') {
+    return (value - 32) * 5 / 9;
+  }
+  return value;
+}
+
+function toKph(value, unit) {
+  switch (unit) {
+    case 'm/s':
+      return value * 3.6;
+    case 'mph':
+      return value * 1.609344;
+    case 'knots':
+    case 'kn':
+      return value * 1.852;
+    default:
+      return value;
+  }
+}
+
+// The plugin's condition codes, matching the WeatherCondition enum in
+// src/c/weather.h. Unknown falls through to the generic WEATHER/cloud view.
+var CONDITION_CODES = {
+  unknown: 0,
+  sun: 1,
+  partly_cloudy: 2,
+  cloudy: 3,
+  light_rain: 4,
+  heavy_rain: 5,
+  light_snow: 6,
+  heavy_snow: 7,
+  rain_and_snow: 8
+};
+
+function nextFutureTimestamp(values, nowSec) {
+  for (var i = 0; i < values.length; i++) {
+    var value = values[i];
+    if (typeof value === 'number' && value > nowSec) {
+      return value;
+    }
+  }
+  return -1;
+}
+
+function nextSunTimestamp(todayProperty, dailyProperty, nowSec) {
+  var next = nextFutureTimestamp(seriesTimestamps(dailyProperty), nowSec);
+  if (next > 0) {
+    return next;
+  }
+  var today = timestampOf(todayProperty);
+  if (today === null) {
     return -1;
   }
-  return date.getHours() * 60 + date.getMinutes();
+  // Daily series unavailable: roll today's event into the future. A DST
+  // change can shift this by an hour until the next plugin update.
+  while (today <= nowSec) {
+    today += 86400;
+  }
+  return today;
 }
 
-function loadCachedWeather() {
-  try {
-    var raw = localStorage.getItem(LAST_WEATHER_DATA_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch (err) {
+function conditionOf(properties) {
+  var code = textOf(properties.condition_code);
+  if (code) {
+    var key = code.trim().toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(CONDITION_CODES, key)) {
+      return CONDITION_CODES[key];
+    }
+  }
+  return CONDITION_CODES.unknown;
+}
+
+function buildWeatherDict(properties) {
+  var nowSec = Math.floor(Date.now() / 1000);
+
+  var temp = numericOf(properties.temperature);
+  if (!temp) {
     return null;
   }
-}
+  var high = numericOf(properties.high) || temp;
+  var low = numericOf(properties.low) || temp;
 
-function cacheWeather(dict) {
-  localStorage.setItem(LAST_WEATHER_DATA_KEY,
-    JSON.stringify({ at: Date.now(), dict: dict }));
-}
+  var condition = conditionOf(properties);
 
-function sendWeatherToWatch(dict, onSuccess, onFailure) {
-  Pebble.sendAppMessage(dict, onSuccess, onFailure);
-}
+  var precip = numericOf(properties.precipitation);
+  var wind = numericOf(properties.wind_speed);
+  var windDeg = numericOf(properties.wind_direction);
+  var feels = numericOf(properties.feels_like);
+  var uv = numericOf(properties.uv_index);
+  var humidity = numericOf(properties.humidity);
 
-function replayCachedWeather() {
-  var cached = loadCachedWeather();
-  if (!cached || !cached.dict) {
-    return false;
+  var dailyRise = seriesTimestamps(properties.daily_sunrise);
+  var dailySet = seriesTimestamps(properties.daily_sunset);
+  var sunriseToday = timestampOf(properties.sunrise);
+  if (sunriseToday === null && dailyRise.length > 0) {
+    sunriseToday = dailyRise[0];
   }
-  sendWeatherToWatch(cached.dict, function () {
-    failures = 0;
-  }, function () {
-    console.log('Could not replay cached weather');
-  });
-  return true;
-}
-
-function fetchWeather(lat, lon) {
-  var url = 'https://api.open-meteo.com/v1/forecast' +
-    '?latitude=' + lat + '&longitude=' + lon +
-    '&current_weather=true' +
-    '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode' +
-    '&forecast_days=1' +
-    '&timezone=auto' +
-    '&temperature_unit=celsius' +
-    '&wind_speed_unit=kmh';
-
-  var xhr = new XMLHttpRequest();
-  xhr.onload = function () {
-    if (this.status < 200 || this.status >= 300) {
-      onWeatherFailure('HTTP ' + this.status);
-      return;
-    }
-    var json;
-    try {
-      json = JSON.parse(this.responseText);
-    } catch (err) {
-      onWeatherFailure('bad JSON');
-      return;
-    }
-    if (!json || !json.current_weather || !json.daily) {
-      onWeatherFailure('missing data');
-      return;
-    }
-
-    var current = json.current_weather;
-    var daily = json.daily;
-    var sun = SunCalc.getTimes(new Date(), lat, lon);
-    var sunrise = sunMinutes(sun.sunrise);
-    var sunset = sunMinutes(sun.sunset);
-    var isDay = current.is_day;
-    if (typeof isDay === 'undefined') {
-      var now = new Date();
-      var nowMin = now.getHours() * 60 + now.getMinutes();
-      isDay = (sunrise >= 0 && sunset >= 0 && nowMin >= sunrise && nowMin < sunset) ? 1 : 0;
-    }
-
-    var precip = 0;
-    if (daily.precipitation_probability_max &&
-        typeof daily.precipitation_probability_max[0] === 'number') {
-      precip = Math.round(daily.precipitation_probability_max[0]);
-    }
-
-    var dict = {
-      WeatherTemp: Math.round(current.temperature),
-      WeatherHigh: Math.round(daily.temperature_2m_max[0]),
-      WeatherLow: Math.round(daily.temperature_2m_min[0]),
-      WeatherCode: Math.round(current.weathercode),
-      WeatherIsDay: isDay ? 1 : 0,
-      WeatherPrecip: precip,
-      WeatherWindKph: Math.round(current.windspeed),
-      WeatherWindDeg: Math.round(current.winddirection),
-      WeatherSunrise: sunrise,
-      WeatherSunset: sunset,
-      WeatherValid: 1
-    };
-
-    console.log('Weather: ' + JSON.stringify(dict));
-
-    Pebble.sendAppMessage(dict, function () {
-      failures = 0;
-      cacheWeather(dict);
-    }, function () {
-      onWeatherFailure('AppMessage send failed');
-    });
-  };
-  xhr.onerror = function () {
-    onWeatherFailure('network error');
-  };
-  xhr.open('GET', url);
-  xhr.send();
-}
-
-function onWeatherFailure(what) {
-  console.log('Weather update failed: ' + what);
-  if (failures < 2) {
-    failures++;
-    setTimeout(function () {
-      updateWeather(true);
-    }, 15000);
-  } else {
-    failures = 0;
+  var sunsetToday = timestampOf(properties.sunset);
+  if (sunsetToday === null && dailySet.length > 0) {
+    sunsetToday = dailySet[0];
   }
+
+  var isDay = 1;
+  if (typeof sunriseToday === 'number' && typeof sunsetToday === 'number') {
+    isDay = (nowSec >= sunriseToday && nowSec < sunsetToday) ? 1 : 0;
+  } else if (dailyRise.length === 0 && dailySet.length === 0) {
+    // No sun data at all (e.g. polar day/night): treat as daytime.
+    isDay = 1;
+  }
+
+  var nextSunrise = nextSunTimestamp(properties.sunrise,
+    properties.daily_sunrise, nowSec);
+  var nextSunset = nextSunTimestamp(properties.sunset,
+    properties.daily_sunset, nowSec);
+
+  return {
+    WeatherTemp: Math.round(toCelsius(temp.value, temp.unit)),
+    WeatherHigh: Math.round(toCelsius(high.value, high.unit)),
+    WeatherLow: Math.round(toCelsius(low.value, low.unit)),
+    WeatherCode: condition,
+    WeatherIsDay: isDay,
+    WeatherPrecip: precip ? Math.max(0, Math.round(precip.value)) : 0,
+    WeatherWindKph: wind ? Math.round(toKph(wind.value, wind.unit)) : 0,
+    WeatherWindDeg: windDeg ? Math.round(windDeg.value) : 0,
+    WeatherFeels: feels ? Math.round(toCelsius(feels.value, feels.unit)) : -1000,
+    WeatherUv: uv ? Math.max(0, Math.round(uv.value)) : -1,
+    WeatherHumidity: humidity ? Math.max(0, Math.min(100, Math.round(humidity.value))) : -1,
+    WeatherSunrise: nextSunrise > 0 ? Math.floor(nextSunrise / 60) : -1,
+    WeatherSunset: nextSunset > 0 ? Math.floor(nextSunset / 60) : -1,
+    WeatherValid: 1
+  };
 }
 
-function updateWeather(force) {
-  var cached = loadCachedWeather();
-  var last = cached && cached.at ? cached.at : 0;
-
-  if (!force && last && Date.now() - last < MIN_FETCH_INTERVAL_MS) {
-    console.log('Weather is still fresh, replaying it');
-    replayCachedWeather();
+function onWeatherData(envelope) {
+  var instances = envelope && envelope.instances;
+  var location = instances && instances[0];
+  if (!location) {
+    console.log('Weather plugin returned no locations');
     return;
   }
+  var dict = buildWeatherDict(location.properties || {});
+  if (!dict) {
+    console.log('Weather plugin returned no temperature');
+    return;
+  }
+  console.log('Weather: ' + JSON.stringify(dict));
 
-  getLocation(function (pos) {
-    fetchWeather(pos.lat, pos.lon);
+  Pebble.sendAppMessage(dict, function () {
+    lastWeatherDict = dict;
+  }, function () {
+    console.log('Weather AppMessage send failed');
+  });
+}
+
+function subscribeWeather() {
+  if (weatherSubscription) {
+    return;
+  }
+  weatherSubscription = Pebble.subscribeToSource({
+    category: 'weather',
+    item: 'location',
+    properties: [
+      'temperature', 'high', 'low', 'condition_code',
+      'precipitation', 'feels_like', 'uv_index', 'humidity',
+      'wind_speed', 'wind_direction', 'sunrise', 'sunset',
+      'daily_sunrise', 'daily_sunset'
+    ],
+    onData: onWeatherData,
+    onError: function (err) {
+      console.log('Weather plugin error: ' + (err && err.code) + ' ' +
+        (err && err.message));
+    }
+  });
+}
+
+function resendWeather() {
+  if (!lastWeatherDict) {
+    return;
+  }
+  Pebble.sendAppMessage(lastWeatherDict, function () {}, function () {
+    console.log('Could not resend latest weather');
+  });
+}
+
+// ------------------------------------------------------------ phone settings
+//
+// The Pebble app's Preferences plugin supplies the user's units, and its
+// Phone plugin supplies the phone battery. Automatic units in the watch use
+// the values sent here; manual metric/imperial settings ignore them.
+
+function buildUnitsDict(properties) {
+  var temp = (textOf(properties.temperature) || '').trim();
+  var distance = (textOf(properties.distance) || '').trim();
+  var wind = (textOf(properties.wind_speed) || '').trim().toLowerCase();
+  var windUnit = 0;
+  if (wind === 'mph') {
+    windUnit = 1;
+  } else if (wind === 'm/s') {
+    windUnit = 2;
+  } else if (wind === 'knots' || wind === 'kn') {
+    windUnit = 3;
+  }
+  return {
+    UnitsTemp: (temp === '°F' || temp === 'F') ? 1 : 0,
+    UnitsDistance: distance === 'mi' ? 1 : 0,
+    UnitsWind: windUnit
+  };
+}
+
+function onUnitsData(envelope) {
+  var instances = envelope && envelope.instances;
+  var units = instances && instances[0];
+  if (!units) {
+    return;
+  }
+  var dict = buildUnitsDict(units.properties || {});
+  lastUnitsDict = dict;
+  Pebble.sendAppMessage(dict, function () {}, function () {
+    console.log('Units AppMessage send failed');
+  });
+}
+
+function subscribeUnits() {
+  if (unitsSubscription) {
+    return;
+  }
+  unitsSubscription = Pebble.subscribeToSource({
+    category: 'preferences',
+    item: 'units',
+    onData: onUnitsData,
+    onError: function (err) {
+      console.log('Units plugin error: ' + (err && err.code) + ' ' +
+        (err && err.message));
+    }
+  });
+}
+
+function onPhoneData(envelope) {
+  var instances = envelope && envelope.instances;
+  var phone = instances && instances[0];
+  if (!phone) {
+    return;
+  }
+  var battery = numericOf(phone.properties && phone.properties.battery_level);
+  var value = battery ? Math.round(battery.value) : -1;
+  if (value > 100) {
+    value = 100;
+  }
+  var dict = { PhoneBattery: value };
+  lastPhoneDict = dict;
+  Pebble.sendAppMessage(dict, function () {}, function () {
+    console.log('Phone battery AppMessage send failed');
+  });
+}
+
+function subscribePhone() {
+  if (phoneSubscription) {
+    return;
+  }
+  phoneSubscription = Pebble.subscribeToSource({
+    category: 'phone',
+    item: 'phone_state',
+    properties: ['battery_level'],
+    onData: onPhoneData,
+    onError: function (err) {
+      console.log('Phone plugin error: ' + (err && err.code) + ' ' +
+        (err && err.message));
+    }
+  });
+}
+
+function resendUnits() {
+  if (!lastUnitsDict) {
+    return;
+  }
+  Pebble.sendAppMessage(lastUnitsDict, function () {}, function () {
+    console.log('Could not resend phone units');
+  });
+}
+
+function resendPhone() {
+  if (!lastPhoneDict) {
+    return;
+  }
+  Pebble.sendAppMessage(lastPhoneDict, function () {}, function () {
+    console.log('Could not resend phone battery');
   });
 }
 
@@ -260,11 +429,9 @@ function updateWeather(force) {
 
 Pebble.addEventListener('ready', function () {
   console.log('Sports Watch GT JS ready');
-  updateWeather(false);
-
-  setInterval(function () {
-    updateWeather(true);
-  }, WEATHER_REFRESH_MS);
+  subscribeWeather();
+  subscribeUnits();
+  subscribePhone();
 });
 
 Pebble.addEventListener('appmessage', function (e) {
@@ -282,7 +449,9 @@ Pebble.addEventListener('appmessage', function (e) {
   }
 
   if (payload.WeatherRequest) {
-    updateWeather(false);
+    resendWeather();
+    resendUnits();
+    resendPhone();
   }
 });
 
@@ -315,14 +484,14 @@ Pebble.addEventListener('webviewclosed', function (e) {
     Slot6: Number(data.Slot6),
     Slot8: Number(data.Slot8),
     Slot10: Number(data.Slot10),
-    UseCelsius: Number(data.UseCelsius) ? 1 : 0,
     ShowRing: Number(data.ShowRing) ? 1 : 0,
     HatchHours: Number(data.HatchHours) ? 1 : 0,
     SlotAbove: Number(data.SlotAbove) || 0,
     SlotBelow: typeof data.SlotBelow === 'undefined' ? 14 : Number(data.SlotBelow),
     TextColor: typeof data.TextColor === 'undefined' ? 0 : Number(data.TextColor),
     AccentColor: typeof data.AccentColor === 'undefined' ? 1 : Number(data.AccentColor),
-    WeatherIconColor: typeof data.WeatherIconColor === 'undefined' ? 2 : Number(data.WeatherIconColor)
+    WeatherIconColor: typeof data.WeatherIconColor === 'undefined' ? 2 : Number(data.WeatherIconColor),
+    DateBlock: typeof data.DateBlock === 'undefined' ? 0 : Number(data.DateBlock)
   };
 
   cacheSettings(dict, true);

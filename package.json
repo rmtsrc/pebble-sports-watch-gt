@@ -1,7 +1,7 @@
 {
   "name": "sports-watch-gt",
   "author": "rmt/src",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "keywords": [
     "pebble-watchface",
     "Infocal"
@@ -18,12 +18,14 @@
     ],
     "capabilities": [
       "health",
-      "location",
       "configurable"
     ],
     "usesPermissions": [
-      "Internet",
-      "Location"
+      {
+        "name": "Location",
+        "reason": "To show the weather and sun times for your weather location",
+        "required": true
+      }
     ],
     "watchapp": {
       "onlyShownOnCommunication": false,
@@ -37,7 +39,10 @@
       "Slot6",
       "Slot8",
       "Slot10",
-      "UseCelsius",
+      "UnitsTemp",
+      "UnitsDistance",
+      "UnitsWind",
+      "PhoneBattery",
       "ShowRing",
       "HatchHours",
       "SlotAbove",
@@ -50,6 +55,9 @@
       "WeatherPrecip",
       "WeatherWindKph",
       "WeatherWindDeg",
+      "WeatherFeels",
+      "WeatherUv",
+      "WeatherHumidity",
       "WeatherSunrise",
       "WeatherSunset",
       "WeatherValid",
@@ -58,7 +66,8 @@
       "ConfigVersion",
       "TextColor",
       "AccentColor",
-      "WeatherIconColor"
+      "WeatherIconColor",
+      "DateBlock"
     ],
     "resources": {
       "media": [
@@ -80,235 +89,379 @@
           "file": "fonts/source/Rajdhani-SemiBold.ttf",
           "name": "RAJDHANI_SMALL",
           "type": "font",
-          "characterRegex": "[0-9 %\\-.:°ABCDEFGHIKLMNOPRSTUWYZ]",
+          "characterRegex": "[A-Z0-9 %\\-.:°/]",
           "pixelHeight": 18
+        },
+        {
+          "file": "images/bz_a00.png",
+          "name": "BZ_A0",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a01.png",
+          "name": "BZ_A1",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a02.png",
+          "name": "BZ_A2",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a03.png",
+          "name": "BZ_A3",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a04.png",
+          "name": "BZ_A4",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a05.png",
+          "name": "BZ_A5",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a06.png",
+          "name": "BZ_A6",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a07.png",
+          "name": "BZ_A7",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a08.png",
+          "name": "BZ_A8",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a09.png",
+          "name": "BZ_A9",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a10.png",
+          "name": "BZ_A10",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a11.png",
+          "name": "BZ_A11",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a12.png",
+          "name": "BZ_A12",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a13.png",
+          "name": "BZ_A13",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a14.png",
+          "name": "BZ_A14",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a15.png",
+          "name": "BZ_A15",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a16.png",
+          "name": "BZ_A16",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a17.png",
+          "name": "BZ_A17",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a18.png",
+          "name": "BZ_A18",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a19.png",
+          "name": "BZ_A19",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a20.png",
+          "name": "BZ_A20",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a21.png",
+          "name": "BZ_A21",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a22.png",
+          "name": "BZ_A22",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a23.png",
+          "name": "BZ_A23",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a24.png",
+          "name": "BZ_A24",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a25.png",
+          "name": "BZ_A25",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a26.png",
+          "name": "BZ_A26",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a27.png",
+          "name": "BZ_A27",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a28.png",
+          "name": "BZ_A28",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a29.png",
+          "name": "BZ_A29",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a30.png",
+          "name": "BZ_A30",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a31.png",
+          "name": "BZ_A31",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a32.png",
+          "name": "BZ_A32",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a33.png",
+          "name": "BZ_A33",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a34.png",
+          "name": "BZ_A34",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a35.png",
+          "name": "BZ_A35",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a36.png",
+          "name": "BZ_A36",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a37.png",
+          "name": "BZ_A37",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a38.png",
+          "name": "BZ_A38",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a39.png",
+          "name": "BZ_A39",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a40.png",
+          "name": "BZ_A40",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a41.png",
+          "name": "BZ_A41",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a42.png",
+          "name": "BZ_A42",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a43.png",
+          "name": "BZ_A43",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a44.png",
+          "name": "BZ_A44",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a45.png",
+          "name": "BZ_A45",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a46.png",
+          "name": "BZ_A46",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a47.png",
+          "name": "BZ_A47",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a48.png",
+          "name": "BZ_A48",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a49.png",
+          "name": "BZ_A49",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a50.png",
+          "name": "BZ_A50",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a51.png",
+          "name": "BZ_A51",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a52.png",
+          "name": "BZ_A52",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a53.png",
+          "name": "BZ_A53",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a54.png",
+          "name": "BZ_A54",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a55.png",
+          "name": "BZ_A55",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a56.png",
+          "name": "BZ_A56",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a57.png",
+          "name": "BZ_A57",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a58.png",
+          "name": "BZ_A58",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a59.png",
+          "name": "BZ_A59",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
+        },
+        {
+          "file": "images/bz_a60.png",
+          "name": "BZ_A60",
+          "type": "bitmap",
+          "memoryFormat": "2bitpalette"
         },
         {
           "file": "images/hatch.png",
           "name": "HATCH",
           "type": "bitmap"
-        },
-        {
-          "file": "images/bz_176.png",
-          "name": "BZ_C176",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_37.png",
-          "name": "BZ_C37",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_45.png",
-          "name": "BZ_C45",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_46.png",
-          "name": "BZ_C46",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_48.png",
-          "name": "BZ_C48",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_49.png",
-          "name": "BZ_C49",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_50.png",
-          "name": "BZ_C50",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_51.png",
-          "name": "BZ_C51",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_52.png",
-          "name": "BZ_C52",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_53.png",
-          "name": "BZ_C53",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_54.png",
-          "name": "BZ_C54",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_55.png",
-          "name": "BZ_C55",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_56.png",
-          "name": "BZ_C56",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_57.png",
-          "name": "BZ_C57",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_58.png",
-          "name": "BZ_C58",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_65.png",
-          "name": "BZ_C65",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_66.png",
-          "name": "BZ_C66",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_67.png",
-          "name": "BZ_C67",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_68.png",
-          "name": "BZ_C68",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_69.png",
-          "name": "BZ_C69",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_70.png",
-          "name": "BZ_C70",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_71.png",
-          "name": "BZ_C71",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_72.png",
-          "name": "BZ_C72",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_73.png",
-          "name": "BZ_C73",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_75.png",
-          "name": "BZ_C75",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_76.png",
-          "name": "BZ_C76",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_77.png",
-          "name": "BZ_C77",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_78.png",
-          "name": "BZ_C78",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_79.png",
-          "name": "BZ_C79",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_80.png",
-          "name": "BZ_C80",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_82.png",
-          "name": "BZ_C82",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_83.png",
-          "name": "BZ_C83",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_84.png",
-          "name": "BZ_C84",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_85.png",
-          "name": "BZ_C85",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_87.png",
-          "name": "BZ_C87",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_89.png",
-          "name": "BZ_C89",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
-        },
-        {
-          "file": "images/bz_90.png",
-          "name": "BZ_C90",
-          "type": "bitmap",
-          "memoryFormat": "4bitpalette"
         }
       ]
     }
