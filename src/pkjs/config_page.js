@@ -20,8 +20,15 @@ var DEFAULTS = {
   SlotBelow: 14,
   TextColor: 0,
   AccentColor: 1,
-  WeatherIconColor: 2
+  WeatherIconColor: 2,
+  DateBlock: 0
 };
+
+var DATE_BLOCK_OPTIONS = [
+  { value: 0, label: 'Day + date (THU 17)' },
+  { value: 1, label: 'Month + year (DEC 26)' },
+  { value: 2, label: 'Off' }
+];
 
 var COLORS = [
   { value: 0, label: 'White', hex: '#FFFFFF' },
@@ -43,28 +50,63 @@ var SLOTS = [
   { key: 'Slot10', angle: 300, name: '10 o’clock', hint: 'upper left' }
 ];
 
+var CATEGORY_ORDER = ['Status', 'Time & Date', 'Weather', 'Health'];
+
 var OPTIONS = [
   { value: 0, label: 'Empty', sample: '' },
-  { value: 1, label: 'Battery', sample: 'BAT 82%' },
-  { value: 2, label: 'Steps', sample: 'STEP 1.2K' },
-  { value: 3, label: 'High/low + rain chance', sample: 'H24 L12 15%' },
-  { value: 4, label: 'Wind', sample: 'SW 15KMH' },
-  { value: 5, label: 'Next sun event', sample: 'SET 15:54' },
-  { value: 6, label: 'Date', sample: 'SAT 12' },
-  { value: 7, label: 'Day name', sample: 'SAT' },
-  { value: 8, label: 'Temperature', sample: '4°C' },
-  { value: 9, label: 'Conditions', sample: 'FOG' },
-  { value: 10, label: 'Distance', sample: 'DIS 2.4KM' },
-  { value: 11, label: 'Calories', sample: 'CAL 320' },
-  { value: 12, label: 'Active minutes', sample: 'ACT 28M' },
-  { value: 13, label: 'Week number', sample: 'WK 50' },
-  { value: 14, label: 'Weather + icon', sample: 'FOG 4°C' },
-  { value: 15, label: 'Feels like', sample: 'FEEL 4°C' },
-  { value: 16, label: 'UV index', sample: 'UV 5' },
-  { value: 17, label: 'Humidity', sample: 'HUM 65%' },
-  { value: 18, label: 'Phone battery', sample: 'PHN 82%' },
-  { value: 19, label: 'Next alarm', sample: 'ALM 07:30' }
+  { value: 1, label: 'Battery', sample: 'BAT 82%', category: 'Status' },
+  { value: 2, label: 'Steps', sample: 'STEP 1.2K', category: 'Health' },
+  { value: 3, label: 'High/low + rain chance', sample: 'H24 L12 15%', category: 'Weather' },
+  { value: 4, label: 'Wind', sample: 'SW 15KMH', category: 'Weather' },
+  { value: 5, label: 'Next sun event', sample: 'SET 15:54', category: 'Weather' },
+  { value: 6, label: 'Date', sample: 'SAT 12', category: 'Time & Date' },
+  { value: 7, label: 'Day name', sample: 'SAT', category: 'Time & Date' },
+  { value: 8, label: 'Temperature', sample: '4°C', category: 'Weather' },
+  { value: 9, label: 'Conditions', sample: 'FOG', category: 'Weather' },
+  { value: 10, label: 'Distance', sample: 'DIS 2.4KM', category: 'Health' },
+  { value: 11, label: 'Calories', sample: 'CAL 320', category: 'Health' },
+  { value: 12, label: 'Active minutes', sample: 'ACT 28M', category: 'Health' },
+  { value: 13, label: 'Week number', sample: 'WK 50', category: 'Time & Date' },
+  { value: 14, label: 'Weather + icon', sample: 'FOG 4°C', category: 'Weather' },
+  { value: 15, label: 'Feels like', sample: 'FEEL 4°C', category: 'Weather' },
+  { value: 16, label: 'UV index', sample: 'UV 5', category: 'Weather' },
+  { value: 17, label: 'Humidity', sample: 'HUM 65%', category: 'Weather' },
+  { value: 18, label: 'Phone battery', sample: 'PHN 82%', category: 'Status' },
+  { value: 19, label: 'Next alarm', sample: 'ALM 07:30', category: 'Status' },
+  { value: 20, label: 'Month name', sample: 'JANUARY', category: 'Time & Date' }
 ];
+
+function optionsHtml(selectedValue) {
+  var ungrouped = [];
+  var groups = {};
+  var i;
+  for (i = 0; i < OPTIONS.length; i++) {
+    var option = OPTIONS[i];
+    if (option.category) {
+      if (!groups[option.category]) {
+        groups[option.category] = [];
+      }
+      groups[option.category].push(option);
+    } else {
+      ungrouped.push(option);
+    }
+  }
+  function renderOption(option) {
+    return '<option value="' + option.value + '"' +
+      (Number(selectedValue) === option.value ? ' selected' : '') +
+      '>' + option.label + '</option>';
+  }
+  var html = ungrouped.map(renderOption).join('');
+  for (i = 0; i < CATEGORY_ORDER.length; i++) {
+    var category = CATEGORY_ORDER[i];
+    if (!groups[category] || !groups[category].length) {
+      continue;
+    }
+    html += '<optgroup label="' + category + '">' +
+      groups[category].map(renderOption).join('') + '</optgroup>';
+  }
+  return html;
+}
 
 function buildHtml(settings) {
   var merged = {};
@@ -79,11 +121,7 @@ function buildHtml(settings) {
   }
 
   var slotRows = SLOTS.map(function (slot) {
-    var choices = OPTIONS.map(function (option) {
-      return '<option value="' + option.value + '"' +
-        (Number(merged[slot.key]) === option.value ? ' selected' : '') +
-        '>' + option.label + '</option>';
-    }).join('');
+    var choices = optionsHtml(merged[slot.key]);
     return '<label class="slot">' +
       '<span class="slot-name">' + slot.name +
       '<small>' + slot.hint + '</small></span>' +
@@ -92,11 +130,7 @@ function buildHtml(settings) {
   }).join('');
 
   function centerRow(key, name, hint) {
-    var choices = OPTIONS.map(function (option) {
-      return '<option value="' + option.value + '"' +
-        (Number(merged[key]) === option.value ? ' selected' : '') +
-        '>' + option.label + '</option>';
-    }).join('');
+    var choices = optionsHtml(merged[key]);
     return '<label class="slot">' +
       '<span class="slot-name">' + name + '<small>' + hint + '</small></span>' +
       '<select data-key="' + key + '">' + choices + '</select></label>';
@@ -120,6 +154,16 @@ function buildHtml(settings) {
   var colorRows = colorRow('TextColor', 'Text', 'hours and labels') +
     colorRow('AccentColor', 'Markers & date rule', 'ticks and rule') +
     colorRow('WeatherIconColor', 'Weather icon', 'weather glyph');
+
+  var dateBlockChoices = DATE_BLOCK_OPTIONS.map(function (option) {
+    return '<option value="' + option.value + '"' +
+      (Number(merged.DateBlock) === option.value ? ' selected' : '') +
+      '>' + option.label + '</option>';
+  }).join('');
+  var dateBlockRow = '<label class="slot">' +
+    '<span class="slot-name">Text above the minutes' +
+    '<small>date line and red rule</small></span>' +
+    '<select data-key="DateBlock">' + dateBlockChoices + '</select></label>';
 
   var optionJson = JSON.stringify(OPTIONS);
   var colorsJson = JSON.stringify(COLORS);
@@ -286,8 +330,11 @@ function buildHtml(settings) {
   <section>
     <h2>Centre complications</h2>
     <div class="grid2">${centerRows}</div>
-    <p class="grid-note">Choose a complication for the space above the hour or
-    below the time.</p>
+  </section>
+
+  <section>
+    <h2>Date block</h2>
+    ${dateBlockRow}
   </section>
 
   <section>
@@ -356,6 +403,7 @@ function readForm() {
   out.TextColor = Number(document.querySelector('select[data-key="TextColor"]').value);
   out.AccentColor = Number(document.querySelector('select[data-key="AccentColor"]').value);
   out.WeatherIconColor = Number(document.querySelector('select[data-key="WeatherIconColor"]').value);
+  out.DateBlock = Number(document.querySelector('select[data-key="DateBlock"]').value);
   return out;
 }
 
@@ -497,9 +545,14 @@ function renderPreview() {
 
   bits.push('<text x="232" y="108" text-anchor="end" font-family="' + FONT +
     '" font-weight="700" font-size="44" fill="' + textColor + '">29</text>');
-  bits.push('<text x="231" y="64" text-anchor="end" font-family="' + FONT +
-    '" font-weight="600" font-size="18" fill="' + textColor + '">SAT 12</text>');
-  bits.push('<line x1="182" y1="71" x2="232" y2="71" stroke="' + accentColor + '" stroke-width="3"/>');
+  var dateBlock = Number(s.DateBlock);
+  if (dateBlock !== 2) {
+    var dateText = dateBlock === 1 ? 'DEC 26' : 'SAT 12';
+    bits.push('<text x="231" y="64" text-anchor="end" font-family="' + FONT +
+      '" font-weight="600" font-size="18" fill="' + textColor + '">' +
+      dateText + '</text>');
+    bits.push('<line x1="182" y1="71" x2="232" y2="71" stroke="' + accentColor + '" stroke-width="3"/>');
+  }
 
   var unitLine = Number(SETTINGS.UnitsTemp) ? 'FOG 39°F' : 'FOG 4°C';
   var above = Number(s.SlotAbove);

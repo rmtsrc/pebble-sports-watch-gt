@@ -23,6 +23,7 @@ static void settings_reset(void) {
   g_settings.text_color = COLOR_WHITE;
   g_settings.accent_color = COLOR_RED;
   g_settings.icon_color = COLOR_YELLOW;
+  g_settings.date_block = DATE_BLOCK_DAY;
   memcpy(g_settings.slots, k_default_slots, sizeof(k_default_slots));
 }
 
@@ -55,6 +56,9 @@ static void settings_validate(void) {
   }
   if (g_settings.icon_color >= COLOR_COUNT) {
     g_settings.icon_color = COLOR_YELLOW;
+  }
+  if (g_settings.date_block >= DATE_BLOCK_COUNT) {
+    g_settings.date_block = DATE_BLOCK_DAY;
   }
 }
 

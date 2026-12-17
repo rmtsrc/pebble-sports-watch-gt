@@ -182,7 +182,8 @@ static void send_config_snapshot(void) {
   dict_write_int32(iter, MESSAGE_KEY_TextColor, g_settings.text_color);
   dict_write_int32(iter, MESSAGE_KEY_AccentColor, g_settings.accent_color);
   dict_write_int32(iter, MESSAGE_KEY_WeatherIconColor, g_settings.icon_color);
-  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 5);
+  dict_write_int32(iter, MESSAGE_KEY_DateBlock, g_settings.date_block);
+  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 6);
   app_message_outbox_send();
 }
 
@@ -247,6 +248,9 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     } else if (t->key == MESSAGE_KEY_WeatherIconColor) {
       g_settings.icon_color = t->value->int32;
       changed = true;
+    } else if (t->key == MESSAGE_KEY_DateBlock) {
+      g_settings.date_block = t->value->int32;
+      changed = true;
     }
     t = dict_read_next(iter);
   }
@@ -279,6 +283,9 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     }
     if (g_settings.icon_color >= COLOR_COUNT) {
       g_settings.icon_color = COLOR_YELLOW;
+    }
+    if (g_settings.date_block >= DATE_BLOCK_COUNT) {
+      g_settings.date_block = DATE_BLOCK_DAY;
     }
     settings_save();
   }

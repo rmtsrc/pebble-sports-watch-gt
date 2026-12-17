@@ -490,7 +490,8 @@ Pebble.addEventListener('webviewclosed', function (e) {
     SlotBelow: typeof data.SlotBelow === 'undefined' ? 14 : Number(data.SlotBelow),
     TextColor: typeof data.TextColor === 'undefined' ? 0 : Number(data.TextColor),
     AccentColor: typeof data.AccentColor === 'undefined' ? 1 : Number(data.AccentColor),
-    WeatherIconColor: typeof data.WeatherIconColor === 'undefined' ? 2 : Number(data.WeatherIconColor)
+    WeatherIconColor: typeof data.WeatherIconColor === 'undefined' ? 2 : Number(data.WeatherIconColor),
+    DateBlock: typeof data.DateBlock === 'undefined' ? 0 : Number(data.DateBlock)
   };
 
   cacheSettings(dict, true);

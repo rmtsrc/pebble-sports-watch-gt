@@ -3,7 +3,7 @@
 #include <pebble.h>
 
 #define SLOT_COUNT 6
-#define SETTINGS_VERSION 5
+#define SETTINGS_VERSION 6
 #define SETTINGS_PERSIST_KEY 1
 
 typedef enum {
@@ -27,8 +27,16 @@ typedef enum {
   COMP_HUMIDITY = 17,
   COMP_PHONE_BATTERY = 18,
   COMP_ALARM = 19,
+  COMP_MONTH = 20,
   COMP_COUNT
 } ComplicationType;
+
+typedef enum {
+  DATE_BLOCK_DAY = 0,       // weekday + day of month, e.g. THU 17
+  DATE_BLOCK_MONTH_YEAR,    // short month + two-digit year, e.g. DEC 26
+  DATE_BLOCK_OFF,           // hide the text and red rule above the minutes
+  DATE_BLOCK_COUNT
+} DateBlockFormat;
 
 typedef enum {
   COLOR_WHITE = 0,
@@ -53,6 +61,7 @@ typedef struct {
   uint8_t text_color;
   uint8_t accent_color;
   uint8_t icon_color;
+  uint8_t date_block;
   // Units received from the Pebble app's system unit preferences.
   uint8_t temp_f;
   uint8_t distance_mi;

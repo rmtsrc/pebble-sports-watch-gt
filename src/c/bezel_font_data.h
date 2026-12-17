@@ -32,6 +32,7 @@ static const BezelGlyph s_bezel_glyphs[] = {
   {71, 9, 13, RESOURCE_ID_BZ_C71},
   {72, 10, 13, RESOURCE_ID_BZ_C72},
   {73, 3, 13, RESOURCE_ID_BZ_C73},
+  {74, 9, 13, RESOURCE_ID_BZ_C74},
   {75, 10, 13, RESOURCE_ID_BZ_C75},
   {76, 8, 13, RESOURCE_ID_BZ_C76},
   {77, 12, 13, RESOURCE_ID_BZ_C77},

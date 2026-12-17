@@ -46,10 +46,12 @@ the bezel — while adapting it to the 260 × 260 colour Pebble Round 2 display.
 - **Units follow the Pebble app**: temperature, distance and wind units use
   the user's system unit settings. Phone battery is available as a
   complication, and the watch's next enabled alarm can be shown too.
-- **Settings page** for choosing each complication, toggling the guide ring
-  and hour hatching, and choosing text, marker/date rule and weather-icon
-  colours from the Pebble OS accent palette. Defaults are white text, red
-  markers/rule and yellow weather icon.
+- **Settings page** for choosing each complication, customising the date
+  block above the minutes (weekday + date, short month + two-digit year, or
+  off to hide the text and red rule), toggling the guide ring and hour
+  hatching, and choosing text, marker/date rule and weather-icon colours from
+  the Pebble OS accent palette. Defaults are white text, red markers/rule and
+  yellow weather icon.
 - The bezel labels use Rajdhani SemiBold glyphs rendered as 8-bit
   anti-aliased bitmaps and rotated at draw time with Pebble's rotated-bitmap
   renderer, so they stay legible on the steep side positions. The 12 and 6 o'clock labels stay level in
@@ -64,9 +66,11 @@ Pebble Round 2 has no heart-rate sensor.
 ## Available complications
 
 Empty, Battery, Steps, High/low + rain chance,
-Wind, Next sun event, Date, Day name, Temperature, Conditions, Distance,
-Calories, Active minutes, Week number, Weather (conditions + icon),
-Feels like, UV index, Humidity, Phone battery, and Next alarm.
+Wind, Next sun event, Date, Day name, Month name, Temperature, Conditions,
+Distance, Calories, Active minutes, Week number, Weather (conditions + icon),
+Feels like, UV index, Humidity, Phone battery, and Next alarm. Month name uses
+the full month name. In the settings page the complications are grouped into
+Status, Time & Date, Weather and Health categories.
 
 ## Build and run
 

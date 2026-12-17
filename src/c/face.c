@@ -132,8 +132,15 @@ static void draw_minutes(GContext *ctx, struct tm *now, GPoint origin) {
 }
 
 static void draw_date(GContext *ctx, struct tm *now) {
+  if (g_settings.date_block == DATE_BLOCK_OFF) {
+    return;
+  }
   char date[16];
-  complication_build_text(COMP_DATE, date, sizeof(date), now);
+  complication_build_date_block(g_settings.date_block, date, sizeof(date),
+                                now);
+  if (!date[0]) {
+    return;
+  }
   font_draw_small(ctx, date, DATE_RIGHT, DATE_BASELINE,
                     GTextAlignmentRight, settings_text_color());
 

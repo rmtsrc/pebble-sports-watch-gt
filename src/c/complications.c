@@ -8,6 +8,13 @@
 
 static const char *k_day_names[7] = {"SUN", "MON", "TUE", "WED",
                                      "THU", "FRI", "SAT"};
+static const char *k_month_names[12] = {"JANUARY", "FEBRUARY", "MARCH",
+                                        "APRIL", "MAY", "JUNE", "JULY",
+                                        "AUGUST", "SEPTEMBER", "OCTOBER",
+                                        "NOVEMBER", "DECEMBER"};
+static const char *k_month_short_names[12] = {
+    "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+    "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
 
 static void step_text(char *buffer, size_t size) {
   int steps = (int)health_service_sum_today(HealthMetricStepCount);
@@ -89,6 +96,14 @@ void complication_build_text(uint8_t type, char *buffer, size_t size,
         wday = 0;
       }
       snprintf(buffer, size, "%s", k_day_names[wday]);
+      break;
+    }
+    case COMP_MONTH: {
+      int month = now->tm_mon;
+      if (month < 0 || month > 11) {
+        month = 0;
+      }
+      snprintf(buffer, size, "%s", k_month_names[month]);
       break;
     }
     case COMP_TEMP:
@@ -186,4 +201,35 @@ void complication_build_text(uint8_t type, char *buffer, size_t size,
     default:
       break;
   }
+}
+
+
+void complication_build_date_block(uint8_t format, char *buffer, size_t size,
+                                   struct tm *now) {
+  if (!buffer || size == 0) {
+    return;
+  }
+  buffer[0] = '\0';
+  if (!now || format == DATE_BLOCK_OFF) {
+    return;
+  }
+
+  if (format == DATE_BLOCK_MONTH_YEAR) {
+    int month = now->tm_mon;
+    if (month < 0 || month > 11) {
+      month = 0;
+    }
+    int year = (now->tm_year + 1900) % 100;
+    if (year < 0) {
+      year += 100;
+    }
+    snprintf(buffer, size, "%s %02d", k_month_short_names[month], year);
+    return;
+  }
+
+  int wday = now->tm_wday;
+  if (wday < 0 || wday > 6) {
+    wday = 0;
+  }
+  snprintf(buffer, size, "%s %d", k_day_names[wday], now->tm_mday);
 }
