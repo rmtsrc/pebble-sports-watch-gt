@@ -1,7 +1,7 @@
 {
   "name": "sports-watch-gt",
   "author": "rmt/src",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "keywords": [
     "pebble-watchface",
     "Infocal"
@@ -47,6 +47,8 @@
       "HatchHours",
       "SlotAbove",
       "SlotBelow",
+      "QuietSlot12",
+      "QuietSlotAbove",
       "WeatherTemp",
       "WeatherHigh",
       "WeatherLow",
@@ -62,6 +64,10 @@
       "WeatherSunset",
       "WeatherValid",
       "WeatherRequest",
+      "NeedWeather",
+      "NeedUnits",
+      "NeedPhone",
+      "SubscriptionRequest",
       "ConfigRequest",
       "ConfigVersion",
       "TextColor",

@@ -20,6 +20,8 @@ static void settings_reset(void) {
   g_settings.hatch_hours = true;
   g_settings.above = COMP_EMPTY;
   g_settings.below = COMP_WEATHER;
+  g_settings.quiet_top = COMP_BATTERY;
+  g_settings.quiet_above = COMP_EMPTY;
   g_settings.text_color = COLOR_WHITE;
   g_settings.accent_color = COLOR_RED;
   g_settings.icon_color = COLOR_YELLOW;
@@ -38,6 +40,12 @@ static void settings_validate(void) {
   }
   if (g_settings.below >= COMP_COUNT) {
     g_settings.below = COMP_WEATHER;
+  }
+  if (g_settings.quiet_top >= COMP_COUNT) {
+    g_settings.quiet_top = COMP_BATTERY;
+  }
+  if (g_settings.quiet_above >= COMP_COUNT) {
+    g_settings.quiet_above = COMP_EMPTY;
   }
   if (g_settings.temp_f > 1) {
     g_settings.temp_f = 0;

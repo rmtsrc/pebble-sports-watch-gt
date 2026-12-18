@@ -8,9 +8,43 @@ var pendingConfig = null;
 var weatherSubscription = null;
 var unitsSubscription = null;
 var phoneSubscription = null;
+var weatherNeeded = false;
+var unitsNeeded = false;
+var phoneNeeded = false;
 var lastWeatherDict = null;
 var lastUnitsDict = null;
 var lastPhoneDict = null;
+
+// AppMessage only allows one outbound message at a time. Serialize sends so
+// plugin sources that emit together do not collide with APP_MSG_BUSY.
+var messageQueue = [];
+var messageInFlight = false;
+
+function sendAppMessage(dict, onSuccess, onFailure) {
+  messageQueue.push({ dict: dict, onSuccess: onSuccess, onFailure: onFailure });
+  pumpMessageQueue();
+}
+
+function pumpMessageQueue() {
+  if (messageInFlight || !messageQueue.length) {
+    return;
+  }
+  var item = messageQueue.shift();
+  messageInFlight = true;
+  Pebble.sendAppMessage(item.dict, function () {
+    messageInFlight = false;
+    if (item.onSuccess) {
+      item.onSuccess();
+    }
+    pumpMessageQueue();
+  }, function (err) {
+    messageInFlight = false;
+    if (item.onFailure) {
+      item.onFailure(err);
+    }
+    pumpMessageQueue();
+  });
+}
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -67,7 +101,7 @@ function requestConfigSnapshot() {
     }
   }, CONFIG_SNAPSHOT_TIMEOUT_MS) };
 
-  Pebble.sendAppMessage({ ConfigRequest: 1 }, function () {
+  sendAppMessage({ ConfigRequest: 1 }, function () {
     console.log('Asked watch for its settings');
   }, function () {
     console.log('Watch did not accept the settings request');
@@ -270,6 +304,9 @@ function buildWeatherDict(properties) {
 }
 
 function onWeatherData(envelope) {
+  if (!weatherNeeded) {
+    return;
+  }
   var instances = envelope && envelope.instances;
   var location = instances && instances[0];
   if (!location) {
@@ -283,7 +320,7 @@ function onWeatherData(envelope) {
   }
   console.log('Weather: ' + JSON.stringify(dict));
 
-  Pebble.sendAppMessage(dict, function () {
+  sendAppMessage(dict, function () {
     lastWeatherDict = dict;
   }, function () {
     console.log('Weather AppMessage send failed');
@@ -311,11 +348,23 @@ function subscribeWeather() {
   });
 }
 
+function unsubscribeWeather() {
+  if (!weatherSubscription) {
+    return;
+  }
+  try {
+    weatherSubscription.unsubscribe();
+  } catch (err) {
+    console.log('Weather unsubscribe failed: ' + err);
+  }
+  weatherSubscription = null;
+}
+
 function resendWeather() {
   if (!lastWeatherDict) {
     return;
   }
-  Pebble.sendAppMessage(lastWeatherDict, function () {}, function () {
+  sendAppMessage(lastWeatherDict, function () {}, function () {
     console.log('Could not resend latest weather');
   });
 }
@@ -346,6 +395,9 @@ function buildUnitsDict(properties) {
 }
 
 function onUnitsData(envelope) {
+  if (!unitsNeeded) {
+    return;
+  }
   var instances = envelope && envelope.instances;
   var units = instances && instances[0];
   if (!units) {
@@ -353,7 +405,7 @@ function onUnitsData(envelope) {
   }
   var dict = buildUnitsDict(units.properties || {});
   lastUnitsDict = dict;
-  Pebble.sendAppMessage(dict, function () {}, function () {
+  sendAppMessage(dict, function () {}, function () {
     console.log('Units AppMessage send failed');
   });
 }
@@ -373,7 +425,22 @@ function subscribeUnits() {
   });
 }
 
+function unsubscribeUnits() {
+  if (!unitsSubscription) {
+    return;
+  }
+  try {
+    unitsSubscription.unsubscribe();
+  } catch (err) {
+    console.log('Units unsubscribe failed: ' + err);
+  }
+  unitsSubscription = null;
+}
+
 function onPhoneData(envelope) {
+  if (!phoneNeeded) {
+    return;
+  }
   var instances = envelope && envelope.instances;
   var phone = instances && instances[0];
   if (!phone) {
@@ -386,7 +453,7 @@ function onPhoneData(envelope) {
   }
   var dict = { PhoneBattery: value };
   lastPhoneDict = dict;
-  Pebble.sendAppMessage(dict, function () {}, function () {
+  sendAppMessage(dict, function () {}, function () {
     console.log('Phone battery AppMessage send failed');
   });
 }
@@ -407,11 +474,23 @@ function subscribePhone() {
   });
 }
 
+function unsubscribePhone() {
+  if (!phoneSubscription) {
+    return;
+  }
+  try {
+    phoneSubscription.unsubscribe();
+  } catch (err) {
+    console.log('Phone unsubscribe failed: ' + err);
+  }
+  phoneSubscription = null;
+}
+
 function resendUnits() {
   if (!lastUnitsDict) {
     return;
   }
-  Pebble.sendAppMessage(lastUnitsDict, function () {}, function () {
+  sendAppMessage(lastUnitsDict, function () {}, function () {
     console.log('Could not resend phone units');
   });
 }
@@ -420,18 +499,74 @@ function resendPhone() {
   if (!lastPhoneDict) {
     return;
   }
-  Pebble.sendAppMessage(lastPhoneDict, function () {}, function () {
+  sendAppMessage(lastPhoneDict, function () {}, function () {
     console.log('Could not resend phone battery');
   });
+}
+
+// The watch reports which complication data sources are visible. Hidden
+// sources are unsubscribed so the phone plugin platform does not keep pushing
+// updates for values the face is not displaying.
+function syncSubscriptions(payload) {
+  var wasWeather = !!weatherSubscription;
+  var wasUnits = !!unitsSubscription;
+  var wasPhone = !!phoneSubscription;
+  weatherNeeded = Number(payload.NeedWeather) !== 0;
+  unitsNeeded = Number(payload.NeedUnits) !== 0;
+  phoneNeeded = Number(payload.NeedPhone) !== 0;
+  console.log('Subscriptions: weather=' + (weatherNeeded ? 1 : 0) +
+    ' units=' + (unitsNeeded ? 1 : 0) + ' phone=' + (phoneNeeded ? 1 : 0));
+
+  if (weatherNeeded) {
+    subscribeWeather();
+  } else {
+    unsubscribeWeather();
+  }
+  if (unitsNeeded) {
+    subscribeUnits();
+  } else {
+    unsubscribeUnits();
+  }
+  if (phoneNeeded) {
+    subscribePhone();
+  } else {
+    unsubscribePhone();
+  }
+
+  // Only resend cached data for sources that were already subscribed. Newly
+  // subscribed sources emit their current value from the plugin source.
+  if (Number(payload.WeatherRequest)) {
+    if (weatherNeeded && wasWeather) {
+      resendWeather();
+    }
+    if (unitsNeeded && wasUnits) {
+      resendUnits();
+    }
+    if (phoneNeeded && wasPhone) {
+      resendPhone();
+    }
+  }
+}
+
+function resendActiveSubscriptions() {
+  if (weatherNeeded) {
+    resendWeather();
+  }
+  if (unitsNeeded) {
+    resendUnits();
+  }
+  if (phoneNeeded) {
+    resendPhone();
+  }
 }
 
 // ------------------------------------------------------------------- events
 
 Pebble.addEventListener('ready', function () {
   console.log('Sports Watch GT JS ready');
-  subscribeWeather();
-  subscribeUnits();
-  subscribePhone();
+  sendAppMessage({ SubscriptionRequest: 1 }, function () {}, function () {
+    console.log('Watch did not report subscription needs');
+  });
 });
 
 Pebble.addEventListener('appmessage', function (e) {
@@ -448,10 +583,15 @@ Pebble.addEventListener('appmessage', function (e) {
     return;
   }
 
+  if (typeof payload.NeedWeather !== 'undefined' ||
+      typeof payload.NeedUnits !== 'undefined' ||
+      typeof payload.NeedPhone !== 'undefined') {
+    syncSubscriptions(payload);
+    return;
+  }
+
   if (payload.WeatherRequest) {
-    resendWeather();
-    resendUnits();
-    resendPhone();
+    resendActiveSubscriptions();
   }
 });
 
@@ -488,6 +628,8 @@ Pebble.addEventListener('webviewclosed', function (e) {
     HatchHours: Number(data.HatchHours) ? 1 : 0,
     SlotAbove: Number(data.SlotAbove) || 0,
     SlotBelow: typeof data.SlotBelow === 'undefined' ? 14 : Number(data.SlotBelow),
+    QuietSlot12: typeof data.QuietSlot12 === 'undefined' ? 1 : Number(data.QuietSlot12),
+    QuietSlotAbove: typeof data.QuietSlotAbove === 'undefined' ? 0 : Number(data.QuietSlotAbove),
     TextColor: typeof data.TextColor === 'undefined' ? 0 : Number(data.TextColor),
     AccentColor: typeof data.AccentColor === 'undefined' ? 1 : Number(data.AccentColor),
     WeatherIconColor: typeof data.WeatherIconColor === 'undefined' ? 2 : Number(data.WeatherIconColor),
@@ -496,7 +638,7 @@ Pebble.addEventListener('webviewclosed', function (e) {
 
   cacheSettings(dict, true);
 
-  Pebble.sendAppMessage(dict, function () {
+  sendAppMessage(dict, function () {
     console.log('Settings sent to watch');
   }, function () {
     console.log('Watch did not accept the settings');
