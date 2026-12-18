@@ -47,6 +47,7 @@
       "HatchHours",
       "SlotAbove",
       "SlotBelow",
+      "Style",
       "QuietSlot12",
       "QuietSlotAbove",
       "WeatherTemp",
@@ -97,6 +98,13 @@
           "type": "font",
           "characterRegex": "[A-Z0-9 %\\-.:°/]",
           "pixelHeight": 18
+        },
+        {
+          "file": "fonts/source/Rajdhani-SemiBold.ttf",
+          "name": "RAJDHANI_DIGITAL",
+          "type": "font",
+          "characterRegex": "[0-9:]",
+          "pixelHeight": 80
         },
         {
           "file": "images/bz_a00.png",

@@ -1,26 +1,35 @@
 # Sports Watch GT
 
-A Pebble Round 2 (`gabbro`) watchface based on the Connect IQ watchface
-[Infocal](https://apps.garmin.com/en-US/apps/c97c4e34-55e4-4601-b5c2-45763bc481a2)
-by [Dam Vu Duy](https://github.com/RyanDam/Infocal).
+A feature-packed Pebble Round 2 (`gabbro`) watchface with three clock styles, curved bezel complications, weather, and a low-power Quiet Time mode.
 
 <table>
   <tr>
-    <td align="center"><img src="screenshots/default.png" alt="Sports Watch GT" width="260"><br><sub>24-hour, Celsius, default complications</sub></td>
-    <td align="center"><img src="screenshots/12h-fahrenheit.png" alt="Sports Watch GT in 12-hour Fahrenheit mode" width="260"><br><sub>12-hour, Fahrenheit, single-digit hour</sub></td>
-    <td align="center"><img src="screenshots/quiet-time.png" alt="Sports Watch GT in Quiet Time" width="260"><br><sub>Quiet Time: time, date and 12 o’clock battery</sub></td>
+    <td align="center"><img src="screenshots/default.png" alt="Sports Watch GT Digital - Big Hour style" width="260"><br><sub>Digital - Big Hour (default)</sub></td>
+    <td align="center"><img src="screenshots/digital.png" alt="Sports Watch GT Digital style" width="260"><br><sub>Digital</sub></td>
+    <td align="center"><img src="screenshots/analog.png" alt="Sports Watch GT Analog style" width="260"><br><sub>Analog</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/12h-fahrenheit.png" alt="Sports Watch GT in 12-hour Fahrenheit mode" width="260"><br><sub>12-hour, Fahrenheit</sub></td>
+    <td align="center"><img src="screenshots/quiet-time.png" alt="Sports Watch GT in Quiet Time" width="260"><br><sub>Quiet Time</sub></td>
+    <td align="center"><img src="screenshots/quiet-time-analog.png" alt="Sports Watch GT in Quiet Time Analog style" width="260"><br><sub>Quiet Time (Analog)</sub></td>
   </tr>
 </table>
 
 ## Features
 
-- **Stylized hatched hours and bold minutes** following the watch's 12-/24-hour
-  time format.
-- **Customisable date block** above the minutes: weekday + date, short month +
-  two-digit year, or off (hides the text and red rule).
-- **Five curved bezel complications**, an optional complication above the
-  hour, and a replaceable centre block under the time. The 2 o'clock gap is
-  reserved for the date/minutes block.
+- **Three time styles**, following the watch's 12-/24-hour format:
+  - **Digital - Big Hour** (default): big hatched hours with bold minutes
+    and a customisable date block above them (weekday + date, short
+    month + two-digit year, or off).
+  - **Digital**: a single full-width `HH:MM` time with optional hatching over
+    the hour digits.
+  - **Analog**: tapered hour and minute hands with optional hatching inside
+    the minute hand, hour markers, and minute markers inside the bezel.
+  - Digital and Analog both expose a customisable 2 o’clock complication
+    (default Date); it is hidden in Digital - Big Hour, where that space holds
+    the date block.
+- **Curved bezel complications**, an optional complication above the hour, and
+  a replaceable centre block under the time.
 - **Quiet Time layout**: while Quiet Time is active, only the time, date and
   two dedicated complications are shown: the 12 o'clock top slot and above the
   hour. Both are configurable in settings (defaults: battery at 12 o'clock and
@@ -28,16 +37,16 @@ by [Dam Vu Duy](https://github.com/RyanDam/Infocal).
   return when Quiet Time ends.
 - **Weather, sun times, units, phone battery, and alarms** from the Pebble
   app's plugin sources. No Internet permission or third-party API is used.
-- **Settings page** with grouped complication choices, Quiet Time complication
-  choices, date-block format, guide ring and hour hatching toggles, and
-  text/marker/weather-icon colours.
+- **Settings page** with time style, grouped complication choices, Quiet Time
+  complication choices, date-block format, guide ring and hour hatching
+  toggles, and text/marker/weather-icon colours.
 
 ## Available complications
 
 Empty, Battery, Steps, High/low + rain chance, Wind, Next sun event, Date,
-Day name, Month name, Temperature, Conditions, Distance, Calories, Active
-minutes, Week number, Weather (conditions + icon), Feels like, UV index,
-Humidity, Phone battery, and Next alarm.
+Day name, Month name, Time, Temperature, Conditions, Distance, Calories,
+Active minutes, Week number, Weather (conditions + icon), Feels like, UV
+index, Humidity, Phone battery, and Next alarm.
 
 Month name uses full month names. Complication choices are grouped into
 Status, Time & Date, Weather, and Health categories.
@@ -101,7 +110,7 @@ python3 tools/gen_bitmap_fonts.py
 
 ## Credits
 
-Based on [Infocal](https://github.com/RyanDam/Infocal) by Dam Vu Duy (MIT).
+Originally based on the Connect IQ watchface [Infocal](https://apps.garmin.com/en-US/apps/c97c4e34-55e4-4601-b5c2-45763bc481a2) by [Dam Vu Duy](https://github.com/RyanDam/Infocal) (MIT).
 Typeface: [Rajdhani](https://fonts.google.com/specimen/Rajdhani) by Indian Type
 Foundry (SIL Open Font License, see `resources/fonts/source/OFL.txt`).
 Pebble patterns from [TimeStylePebble](https://github.com/freakified/TimeStylePebble)

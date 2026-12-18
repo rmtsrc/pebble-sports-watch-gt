@@ -19,10 +19,12 @@ static const char *k_month_short_names[12] = {
 static BatteryChargeState s_battery_state;
 static bool s_battery_state_valid;
 static bool s_battery_listening;
+static bool s_battery_dirty;
 
 static void battery_state_callback(BatteryChargeState state) {
   s_battery_state = state;
   s_battery_state_valid = true;
+  s_battery_dirty = true;
 }
 
 static bool complication_uses_weather(uint8_t type) {
@@ -81,8 +83,8 @@ ComplicationNeeds complications_get_needs(bool quiet) {
     return needs;
   }
   for (int i = 0; i < SLOT_COUNT; i++) {
-    if (i == 1) {
-      continue;  // The 2 o'clock slot is reserved for the date block.
+    if (i == 1 && g_settings.style == WATCH_STYLE_BIG_HOUR) {
+      continue;  // The 2 o'clock slot is hidden only in Big Hour style.
     }
     accumulate_needs(g_settings.slots[i], &needs);
   }
@@ -99,17 +101,26 @@ void complications_update_battery_listener(bool quiet) {
   if (should_listen) {
     s_battery_state = battery_state_service_peek();
     s_battery_state_valid = true;
+    s_battery_dirty = false;
     battery_state_service_subscribe(battery_state_callback);
     s_battery_listening = true;
   } else {
     battery_state_service_unsubscribe();
     s_battery_listening = false;
+    s_battery_dirty = false;
   }
+}
+
+bool complications_take_battery_dirty(void) {
+  bool dirty = s_battery_dirty;
+  s_battery_dirty = false;
+  return dirty;
 }
 
 void complications_init(void) {
   s_battery_state_valid = false;
   s_battery_listening = false;
+  s_battery_dirty = false;
 }
 
 void complications_deinit(void) {
@@ -122,6 +133,10 @@ void complications_deinit(void) {
 bool complication_is_health(uint8_t type) {
   return type == COMP_STEPS || type == COMP_DISTANCE ||
          type == COMP_CALORIES || type == COMP_ACTIVE_MIN;
+}
+
+bool complication_is_time_based(uint8_t type) {
+  return type == COMP_TIME || type == COMP_SUN || type == COMP_ALARM;
 }
 
 static void step_text(char *buffer, size_t size) {
@@ -214,6 +229,19 @@ void complication_build_text(uint8_t type, char *buffer, size_t size,
         month = 0;
       }
       snprintf(buffer, size, "%s", k_month_names[month]);
+      break;
+    }
+    case COMP_TIME: {
+      int hour = now->tm_hour % 24;
+      if (clock_is_24h_style()) {
+        snprintf(buffer, size, "%02d:%02d", hour, now->tm_min);
+      } else {
+        int h = hour % 12;
+        if (h == 0) {
+          h = 12;
+        }
+        snprintf(buffer, size, "%d:%02d", h, now->tm_min);
+      }
       break;
     }
     case COMP_TEMP:

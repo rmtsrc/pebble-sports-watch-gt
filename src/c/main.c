@@ -72,8 +72,12 @@ static void build_slot_text(int slot, char *buf, size_t size) {
 }
 
 static bool update_cached_text(uint8_t type, char *cache, size_t size,
-                               bool refresh_health) {
+                               bool refresh_health, bool force_all) {
   if (!refresh_health && complication_is_health(type)) {
+    return false;
+  }
+  if (!force_all && !complication_is_time_based(type) &&
+      !complication_is_health(type)) {
     return false;
   }
   char text[40];
@@ -85,9 +89,24 @@ static bool update_cached_text(uint8_t type, char *cache, size_t size,
   return true;
 }
 
+static bool visible_uses_health(void) {
+  if (s_quiet) {
+    return complication_is_health(g_settings.quiet_top) ||
+           complication_is_health(g_settings.quiet_above);
+  }
+  for (int i = 0; i < SLOT_COUNT; i++) {
+    if (i == 1 && g_settings.style == WATCH_STYLE_BIG_HOUR) continue;
+    if (complication_is_health(g_settings.slots[i])) {
+      return true;
+    }
+  }
+  return complication_is_health(g_settings.above) ||
+         complication_is_health(g_settings.below);
+}
+
 // Rebuild the cached strings and report whether the static content needs a
 // repaint. The caller decides when to actually schedule that repaint.
-static bool update_dynamic_layers(void) {
+static bool update_dynamic_layers(bool force_all) {
   if (!s_cache_valid) {
     if (s_quiet) {
       build_complication_text(g_settings.quiet_top, s_cache_bezel[0],
@@ -96,7 +115,7 @@ static bool update_dynamic_layers(void) {
                               sizeof(s_cache_above));
     } else {
       for (int i = 0; i < SLOT_COUNT; i++) {
-        if (i == 1) continue;
+        if (i == 1 && g_settings.style == WATCH_STYLE_BIG_HOUR) continue;
         build_slot_text(i, s_cache_bezel[i], sizeof(s_cache_bezel[i]));
       }
       build_complication_text(g_settings.above, s_cache_above,
@@ -110,30 +129,38 @@ static bool update_dynamic_layers(void) {
   }
 
   bool refresh_health = false;
-  if (s_health_minutes_left == 0) {
-    refresh_health = true;
-    s_health_minutes_left = HEALTH_REFRESH_MINUTES - 1;
-  } else {
-    s_health_minutes_left--;
+  if (visible_uses_health()) {
+    if (s_health_minutes_left == 0) {
+      refresh_health = true;
+      s_health_minutes_left = HEALTH_REFRESH_MINUTES - 1;
+    } else {
+      s_health_minutes_left--;
+    }
   }
 
   bool changed = false;
   if (s_quiet) {
     if (update_cached_text(g_settings.quiet_top, s_cache_bezel[0],
-                           sizeof(s_cache_bezel[0]), refresh_health)) {
+                           sizeof(s_cache_bezel[0]), refresh_health,
+                           force_all)) {
       changed = true;
     }
     if (update_cached_text(g_settings.quiet_above, s_cache_above,
-                           sizeof(s_cache_above), refresh_health)) {
+                           sizeof(s_cache_above), refresh_health,
+                           force_all)) {
       changed = true;
     }
     return changed;
   }
 
   for (int i = 0; i < SLOT_COUNT; i++) {
-    if (i == 1) continue;
+    if (i == 1 && g_settings.style == WATCH_STYLE_BIG_HOUR) continue;
     uint8_t type = g_settings.slots[i];
     if (!refresh_health && complication_is_health(type)) {
+      continue;
+    }
+    if (!force_all && !complication_is_time_based(type) &&
+        !complication_is_health(type)) {
       continue;
     }
     char text[40];
@@ -145,11 +172,11 @@ static bool update_dynamic_layers(void) {
   }
 
   if (update_cached_text(g_settings.above, s_cache_above,
-                         sizeof(s_cache_above), refresh_health)) {
+                         sizeof(s_cache_above), refresh_health, force_all)) {
     changed = true;
   }
   if (update_cached_text(g_settings.below, s_cache_below,
-                         sizeof(s_cache_below), refresh_health)) {
+                         sizeof(s_cache_below), refresh_health, force_all)) {
     changed = true;
   }
 
@@ -246,11 +273,14 @@ static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   s_now = *tick_time;
 
   bool quiet_changed = refresh_quiet();
-  bool dynamic_changed = update_dynamic_layers();
   bool pending_refresh = s_pending_refresh;
   bool pending_connection = s_pending_connection_refresh;
   s_pending_refresh = false;
   s_pending_connection_refresh = false;
+  bool battery_changed = complications_take_battery_dirty();
+  bool force_all = hour_changed || date_changed || pending_refresh ||
+                   battery_changed;
+  bool dynamic_changed = update_dynamic_layers(force_all);
 
   // Minutes are redrawn every minute. The static layer is also only repainted
   // here, once per minute at most, when something visible changed.
@@ -302,9 +332,10 @@ static void send_config_snapshot(void) {
   dict_write_int32(iter, MESSAGE_KEY_AccentColor, g_settings.accent_color);
   dict_write_int32(iter, MESSAGE_KEY_WeatherIconColor, g_settings.icon_color);
   dict_write_int32(iter, MESSAGE_KEY_DateBlock, g_settings.date_block);
+  dict_write_int32(iter, MESSAGE_KEY_Style, g_settings.style);
   dict_write_int32(iter, MESSAGE_KEY_QuietSlot12, g_settings.quiet_top);
   dict_write_int32(iter, MESSAGE_KEY_QuietSlotAbove, g_settings.quiet_above);
-  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 7);
+  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 8);
   app_message_outbox_send();
 }
 
@@ -351,14 +382,23 @@ static bool apply_settings_message(DictionaryIterator *iter) {
       g_settings.slots[5] = t->value->int32;
       changed = true;
     } else if (t->key == MESSAGE_KEY_UnitsTemp) {
-      g_settings.temp_f = t->value->int32 != 0;
-      changed = true;
+      uint8_t value = t->value->int32 != 0;
+      if (g_settings.temp_f != value) {
+        g_settings.temp_f = value;
+        changed = true;
+      }
     } else if (t->key == MESSAGE_KEY_UnitsDistance) {
-      g_settings.distance_mi = t->value->int32 != 0;
-      changed = true;
+      uint8_t value = t->value->int32 != 0;
+      if (g_settings.distance_mi != value) {
+        g_settings.distance_mi = value;
+        changed = true;
+      }
     } else if (t->key == MESSAGE_KEY_UnitsWind) {
-      g_settings.wind_unit = t->value->int32;
-      changed = true;
+      uint8_t value = t->value->int32;
+      if (g_settings.wind_unit != value) {
+        g_settings.wind_unit = value;
+        changed = true;
+      }
     } else if (t->key == MESSAGE_KEY_ShowRing) {
       g_settings.show_ring = t->value->int32 != 0;
       changed = true;
@@ -388,6 +428,9 @@ static bool apply_settings_message(DictionaryIterator *iter) {
       changed = true;
     } else if (t->key == MESSAGE_KEY_QuietSlotAbove) {
       g_settings.quiet_above = t->value->int32;
+      changed = true;
+    } else if (t->key == MESSAGE_KEY_Style) {
+      g_settings.style = t->value->int32;
       changed = true;
     }
     t = dict_read_next(iter);
@@ -431,6 +474,9 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     if (g_settings.date_block >= DATE_BLOCK_COUNT) {
       g_settings.date_block = DATE_BLOCK_DAY;
     }
+    if (g_settings.style >= WATCH_STYLE_COUNT) {
+      g_settings.style = WATCH_STYLE_BIG_HOUR;
+    }
     settings_save();
   }
   return changed;
@@ -464,7 +510,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
     s_pending_refresh = false;
     s_pending_connection_refresh = false;
     complications_update_battery_listener(s_quiet);
-    update_dynamic_layers();
+    update_dynamic_layers(true);
     redraw_all();
   } else {
     ComplicationNeeds visible_needs = complications_get_needs(s_quiet);
@@ -511,7 +557,7 @@ static void window_load(Window *window) {
   s_pending_refresh = false;
   s_pending_connection_refresh = false;
   complications_update_battery_listener(s_quiet);
-  update_dynamic_layers();
+  update_dynamic_layers(true);
   redraw_all();
 }
 

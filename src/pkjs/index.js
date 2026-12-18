@@ -1,5 +1,14 @@
 var configPage = require('./config_page');
 
+var DEBUG = false;
+
+function debugLog() {
+  if (!DEBUG || typeof console === 'undefined' || !console.log) {
+    return;
+  }
+  console.log.apply(console, arguments);
+}
+
 var SETTINGS_CACHE_KEY = 'sports_watch_gt_settings';
 
 var CONFIG_SNAPSHOT_TIMEOUT_MS = 1200;
@@ -63,7 +72,7 @@ function loadSettings() {
       }
     }
   } catch (err) {
-    console.log('Could not read cached settings: ' + err);
+    debugLog('Could not read cached settings: ' + err);
   }
   return settings;
 }
@@ -102,9 +111,9 @@ function requestConfigSnapshot() {
   }, CONFIG_SNAPSHOT_TIMEOUT_MS) };
 
   sendAppMessage({ ConfigRequest: 1 }, function () {
-    console.log('Asked watch for its settings');
+    debugLog('Asked watch for its settings');
   }, function () {
-    console.log('Watch did not accept the settings request');
+    debugLog('Watch did not accept the settings request');
     if (pendingConfig) {
       clearTimeout(pendingConfig.timer);
       pendingConfig = null;
@@ -310,20 +319,20 @@ function onWeatherData(envelope) {
   var instances = envelope && envelope.instances;
   var location = instances && instances[0];
   if (!location) {
-    console.log('Weather plugin returned no locations');
+    debugLog('Weather plugin returned no locations');
     return;
   }
   var dict = buildWeatherDict(location.properties || {});
   if (!dict) {
-    console.log('Weather plugin returned no temperature');
+    debugLog('Weather plugin returned no temperature');
     return;
   }
-  console.log('Weather: ' + JSON.stringify(dict));
+  debugLog('Weather: ' + JSON.stringify(dict));
 
   sendAppMessage(dict, function () {
     lastWeatherDict = dict;
   }, function () {
-    console.log('Weather AppMessage send failed');
+    debugLog('Weather AppMessage send failed');
   });
 }
 
@@ -342,7 +351,7 @@ function subscribeWeather() {
     ],
     onData: onWeatherData,
     onError: function (err) {
-      console.log('Weather plugin error: ' + (err && err.code) + ' ' +
+      debugLog('Weather plugin error: ' + (err && err.code) + ' ' +
         (err && err.message));
     }
   });
@@ -355,7 +364,7 @@ function unsubscribeWeather() {
   try {
     weatherSubscription.unsubscribe();
   } catch (err) {
-    console.log('Weather unsubscribe failed: ' + err);
+    debugLog('Weather unsubscribe failed: ' + err);
   }
   weatherSubscription = null;
 }
@@ -365,7 +374,7 @@ function resendWeather() {
     return;
   }
   sendAppMessage(lastWeatherDict, function () {}, function () {
-    console.log('Could not resend latest weather');
+    debugLog('Could not resend latest weather');
   });
 }
 
@@ -406,7 +415,7 @@ function onUnitsData(envelope) {
   var dict = buildUnitsDict(units.properties || {});
   lastUnitsDict = dict;
   sendAppMessage(dict, function () {}, function () {
-    console.log('Units AppMessage send failed');
+    debugLog('Units AppMessage send failed');
   });
 }
 
@@ -419,7 +428,7 @@ function subscribeUnits() {
     item: 'units',
     onData: onUnitsData,
     onError: function (err) {
-      console.log('Units plugin error: ' + (err && err.code) + ' ' +
+      debugLog('Units plugin error: ' + (err && err.code) + ' ' +
         (err && err.message));
     }
   });
@@ -432,7 +441,7 @@ function unsubscribeUnits() {
   try {
     unitsSubscription.unsubscribe();
   } catch (err) {
-    console.log('Units unsubscribe failed: ' + err);
+    debugLog('Units unsubscribe failed: ' + err);
   }
   unitsSubscription = null;
 }
@@ -454,7 +463,7 @@ function onPhoneData(envelope) {
   var dict = { PhoneBattery: value };
   lastPhoneDict = dict;
   sendAppMessage(dict, function () {}, function () {
-    console.log('Phone battery AppMessage send failed');
+    debugLog('Phone battery AppMessage send failed');
   });
 }
 
@@ -468,7 +477,7 @@ function subscribePhone() {
     properties: ['battery_level'],
     onData: onPhoneData,
     onError: function (err) {
-      console.log('Phone plugin error: ' + (err && err.code) + ' ' +
+      debugLog('Phone plugin error: ' + (err && err.code) + ' ' +
         (err && err.message));
     }
   });
@@ -481,7 +490,7 @@ function unsubscribePhone() {
   try {
     phoneSubscription.unsubscribe();
   } catch (err) {
-    console.log('Phone unsubscribe failed: ' + err);
+    debugLog('Phone unsubscribe failed: ' + err);
   }
   phoneSubscription = null;
 }
@@ -491,7 +500,7 @@ function resendUnits() {
     return;
   }
   sendAppMessage(lastUnitsDict, function () {}, function () {
-    console.log('Could not resend phone units');
+    debugLog('Could not resend phone units');
   });
 }
 
@@ -500,7 +509,7 @@ function resendPhone() {
     return;
   }
   sendAppMessage(lastPhoneDict, function () {}, function () {
-    console.log('Could not resend phone battery');
+    debugLog('Could not resend phone battery');
   });
 }
 
@@ -514,7 +523,7 @@ function syncSubscriptions(payload) {
   weatherNeeded = Number(payload.NeedWeather) !== 0;
   unitsNeeded = Number(payload.NeedUnits) !== 0;
   phoneNeeded = Number(payload.NeedPhone) !== 0;
-  console.log('Subscriptions: weather=' + (weatherNeeded ? 1 : 0) +
+  debugLog('Subscriptions: weather=' + (weatherNeeded ? 1 : 0) +
     ' units=' + (unitsNeeded ? 1 : 0) + ' phone=' + (phoneNeeded ? 1 : 0));
 
   if (weatherNeeded) {
@@ -563,9 +572,9 @@ function resendActiveSubscriptions() {
 // ------------------------------------------------------------------- events
 
 Pebble.addEventListener('ready', function () {
-  console.log('Sports Watch GT JS ready');
+  debugLog('Sports Watch GT JS ready');
   sendAppMessage({ SubscriptionRequest: 1 }, function () {}, function () {
-    console.log('Watch did not report subscription needs');
+    debugLog('Watch did not report subscription needs');
   });
 });
 
@@ -573,7 +582,7 @@ Pebble.addEventListener('appmessage', function (e) {
   var payload = e.payload || {};
 
   if (payload.ConfigVersion || typeof payload.Slot12 !== 'undefined') {
-    console.log('Config snapshot from watch: ' + JSON.stringify(payload));
+    debugLog('Config snapshot from watch: ' + JSON.stringify(payload));
     cacheSettings(payload, true);
     if (pendingConfig) {
       clearTimeout(pendingConfig.timer);
@@ -605,7 +614,7 @@ Pebble.addEventListener('showConfiguration', function () {
 
 Pebble.addEventListener('webviewclosed', function (e) {
   if (!e.response) {
-    console.log('Configuration cancelled');
+    debugLog('Configuration cancelled');
     return;
   }
 
@@ -613,13 +622,13 @@ Pebble.addEventListener('webviewclosed', function (e) {
   try {
     data = JSON.parse(decodeURIComponent(e.response));
   } catch (err) {
-    console.log('Could not parse configuration: ' + err);
+    debugLog('Could not parse configuration: ' + err);
     return;
   }
 
   var dict = {
     Slot12: Number(data.Slot12),
-    Slot2: data.Slot2 ? Number(data.Slot2) : 0,
+    Slot2: typeof data.Slot2 === 'undefined' ? 6 : Number(data.Slot2),
     Slot4: Number(data.Slot4),
     Slot6: Number(data.Slot6),
     Slot8: Number(data.Slot8),
@@ -633,14 +642,15 @@ Pebble.addEventListener('webviewclosed', function (e) {
     TextColor: typeof data.TextColor === 'undefined' ? 0 : Number(data.TextColor),
     AccentColor: typeof data.AccentColor === 'undefined' ? 1 : Number(data.AccentColor),
     WeatherIconColor: typeof data.WeatherIconColor === 'undefined' ? 2 : Number(data.WeatherIconColor),
-    DateBlock: typeof data.DateBlock === 'undefined' ? 0 : Number(data.DateBlock)
+    DateBlock: typeof data.DateBlock === 'undefined' ? 0 : Number(data.DateBlock),
+    Style: typeof data.Style === 'undefined' ? 0 : Number(data.Style)
   };
 
   cacheSettings(dict, true);
 
   sendAppMessage(dict, function () {
-    console.log('Settings sent to watch');
+    debugLog('Settings sent to watch');
   }, function () {
-    console.log('Watch did not accept the settings');
+    debugLog('Watch did not accept the settings');
   });
 });

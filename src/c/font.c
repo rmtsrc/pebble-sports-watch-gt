@@ -7,6 +7,9 @@
 
 #define BIG_LINE 115
 #define BIG_INK_BOTTOM 115
+#define DIGITAL_LINE 80
+#define DIGITAL_INK_BOTTOM 80
+#define DIGITAL_HATCH_HEIGHT 52
 #define MID_LINE 44
 #define MID_INK_BOTTOM 44
 #define SMALL_LINE 18
@@ -20,6 +23,7 @@
 static GFont s_big;
 static GFont s_mid;
 static GFont s_small;
+static GFont s_digital;
 static GBitmap *s_hatch;
 
 #define BEZEL_MAX_DRAW_ITEMS 128
@@ -66,6 +70,8 @@ void font_init(void) {
   s_mid = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_RAJDHANI_MID));
   s_small = fonts_load_custom_font(
       resource_get_handle(RESOURCE_ID_RAJDHANI_SMALL));
+  s_digital = fonts_load_custom_font(
+      resource_get_handle(RESOURCE_ID_RAJDHANI_DIGITAL));
   s_hatch = gbitmap_create_with_resource(RESOURCE_ID_HATCH);
   s_bezel_item_count = 0;
 }
@@ -82,6 +88,10 @@ void font_deinit(void) {
   if (s_small) {
     fonts_unload_custom_font(s_small);
     s_small = NULL;
+  }
+  if (s_digital) {
+    fonts_unload_custom_font(s_digital);
+    s_digital = NULL;
   }
   if (s_hatch) {
     gbitmap_destroy(s_hatch);
@@ -120,6 +130,35 @@ void font_draw_minutes(GContext *ctx, const char *text, int right_x,
                      GRect(right_x - width, baseline_y - MID_INK_BOTTOM,
                            width + 8, MID_LINE + 10),
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+}
+
+int font_draw_digital_time(GContext *ctx, const char *text, int baseline_y,
+                           GColor color) {
+  graphics_context_set_text_color(ctx, color);
+  int width = text_width(s_digital, text);
+  graphics_draw_text(ctx, text, s_digital,
+                     GRect(0, baseline_y - DIGITAL_INK_BOTTOM, 260,
+                           DIGITAL_LINE + 20),
+                     GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  return width;
+}
+
+void font_draw_digital_hatch(GContext *ctx, const char *time_text,
+                             const char *hour_text, int baseline_y) {
+  if (!s_hatch || !time_text || !hour_text || !*hour_text) {
+    return;
+  }
+  int total_width = text_width(s_digital, time_text);
+  int hour_width = text_width(s_digital, hour_text);
+  if (hour_width <= 0) {
+    return;
+  }
+  int left = (260 - total_width) / 2;
+  graphics_context_set_compositing_mode(ctx, GCompOpSet);
+  graphics_draw_bitmap_in_rect(
+      ctx, s_hatch,
+      GRect(left, baseline_y - DIGITAL_HATCH_HEIGHT, hour_width,
+            DIGITAL_HATCH_HEIGHT));
 }
 
 static void degree_text(char *dst, size_t size, const char *src) {
