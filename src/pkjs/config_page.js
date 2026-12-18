@@ -18,6 +18,8 @@ var DEFAULTS = {
   HatchHours: 1,
   SlotAbove: 0,
   SlotBelow: 14,
+  QuietSlot12: 1,
+  QuietSlotAbove: 0,
   TextColor: 0,
   AccentColor: 1,
   WeatherIconColor: 2,
@@ -138,6 +140,8 @@ function buildHtml(settings) {
 
   var centerRows = centerRow('SlotAbove', 'Above the hour', 'top centre') +
     centerRow('SlotBelow', 'Below the time', 'under the time');
+  var quietRows = centerRow('QuietSlot12', '12 o’clock', 'top') +
+    centerRow('QuietSlotAbove', 'Above the hour', 'top centre');
 
   function colorRow(key, name, hint) {
     var choices = COLORS.map(function (option) {
@@ -333,6 +337,11 @@ function buildHtml(settings) {
   </section>
 
   <section>
+    <h2>Quiet Time complications</h2>
+    <div class="grid2">${quietRows}</div>
+  </section>
+
+  <section>
     <h2>Date block</h2>
     ${dateBlockRow}
   </section>
@@ -400,6 +409,8 @@ function readForm() {
   out.HatchHours = byId('hatch').checked ? 1 : 0;
   out.SlotAbove = Number(document.querySelector('select[data-key="SlotAbove"]').value);
   out.SlotBelow = Number(document.querySelector('select[data-key="SlotBelow"]').value);
+  out.QuietSlot12 = Number(document.querySelector('select[data-key="QuietSlot12"]').value);
+  out.QuietSlotAbove = Number(document.querySelector('select[data-key="QuietSlotAbove"]').value);
   out.TextColor = Number(document.querySelector('select[data-key="TextColor"]').value);
   out.AccentColor = Number(document.querySelector('select[data-key="AccentColor"]').value);
   out.WeatherIconColor = Number(document.querySelector('select[data-key="WeatherIconColor"]').value);
@@ -562,7 +573,7 @@ function renderPreview() {
       fogIcon(130, 46);
     } else {
       var aboveText = sampleFor(above);
-      if (aboveText) smallText(aboveText, 130, 62, 'middle');
+      if (aboveText) smallText(aboveText, 130, 64, 'middle');
     }
   }
 

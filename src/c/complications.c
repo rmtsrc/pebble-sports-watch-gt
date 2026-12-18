@@ -18,20 +18,105 @@ static const char *k_month_short_names[12] = {
 
 static BatteryChargeState s_battery_state;
 static bool s_battery_state_valid;
+static bool s_battery_listening;
 
 static void battery_state_callback(BatteryChargeState state) {
   s_battery_state = state;
   s_battery_state_valid = true;
 }
 
+static bool complication_uses_weather(uint8_t type) {
+  switch (type) {
+    case COMP_WEATHER_HL:
+    case COMP_WIND:
+    case COMP_SUN:
+    case COMP_TEMP:
+    case COMP_CONDITION:
+    case COMP_WEATHER:
+    case COMP_FEELS:
+    case COMP_UV:
+    case COMP_HUMIDITY:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static bool complication_uses_units(uint8_t type) {
+  switch (type) {
+    case COMP_WEATHER_HL:
+    case COMP_WIND:
+    case COMP_TEMP:
+    case COMP_WEATHER:
+    case COMP_FEELS:
+    case COMP_DISTANCE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static void accumulate_needs(uint8_t type, ComplicationNeeds *needs) {
+  if (complication_uses_weather(type)) {
+    needs->weather = true;
+  }
+  if (complication_uses_units(type)) {
+    needs->units = true;
+  }
+  if (type == COMP_PHONE_BATTERY) {
+    needs->phone = true;
+  }
+  if (type == COMP_BATTERY) {
+    needs->battery = true;
+  }
+}
+
+ComplicationNeeds complications_get_needs(bool quiet) {
+  ComplicationNeeds needs = {false, false, false, false};
+  // Quiet Time uses its own two-slot set: 12 o'clock and above the hour.
+  // Every other complication is hidden during Quiet Time.
+  if (quiet) {
+    accumulate_needs(g_settings.quiet_top, &needs);
+    accumulate_needs(g_settings.quiet_above, &needs);
+    return needs;
+  }
+  for (int i = 0; i < SLOT_COUNT; i++) {
+    if (i == 1) {
+      continue;  // The 2 o'clock slot is reserved for the date block.
+    }
+    accumulate_needs(g_settings.slots[i], &needs);
+  }
+  accumulate_needs(g_settings.above, &needs);
+  accumulate_needs(g_settings.below, &needs);
+  return needs;
+}
+
+void complications_update_battery_listener(bool quiet) {
+  bool should_listen = complications_get_needs(quiet).battery;
+  if (should_listen == s_battery_listening) {
+    return;
+  }
+  if (should_listen) {
+    s_battery_state = battery_state_service_peek();
+    s_battery_state_valid = true;
+    battery_state_service_subscribe(battery_state_callback);
+    s_battery_listening = true;
+  } else {
+    battery_state_service_unsubscribe();
+    s_battery_listening = false;
+  }
+}
+
 void complications_init(void) {
-  s_battery_state = battery_state_service_peek();
-  s_battery_state_valid = true;
-  battery_state_service_subscribe(battery_state_callback);
+  s_battery_state_valid = false;
+  s_battery_listening = false;
 }
 
 void complications_deinit(void) {
-  battery_state_service_unsubscribe();
+  if (s_battery_listening) {
+    battery_state_service_unsubscribe();
+    s_battery_listening = false;
+  }
 }
 
 bool complication_is_health(uint8_t type) {

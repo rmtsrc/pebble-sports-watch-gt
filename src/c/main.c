@@ -36,6 +36,8 @@ static bool s_pending_connection_refresh;
 #define HEALTH_REFRESH_MINUTES 5
 static uint8_t s_health_minutes_left;
 
+static void send_subscription_state(void);
+
 static void prv_update_time(void) {
   time_t now = time(NULL);
   struct tm *t = localtime(&now);
@@ -57,38 +59,51 @@ static void mark_minutes(void) {
   }
 }
 
-static void build_slot_text(int slot, char *buf, size_t size) {
+static void build_complication_text(uint8_t type, char *buf, size_t size) {
   buf[0] = '\0';
-  if (slot < 0 || slot >= SLOT_COUNT) return;
-  uint8_t type = g_settings.slots[slot];
   if (type == COMP_EMPTY) return;
   complication_build_text(type, buf, size, &s_now);
 }
 
-static void build_center_text(uint8_t type, char *buf, size_t size) {
+static void build_slot_text(int slot, char *buf, size_t size) {
   buf[0] = '\0';
-  if (type == COMP_EMPTY) return;
-  complication_build_text(type, buf, size, &s_now);
+  if (slot < 0 || slot >= SLOT_COUNT) return;
+  build_complication_text(g_settings.slots[slot], buf, size);
+}
+
+static bool update_cached_text(uint8_t type, char *cache, size_t size,
+                               bool refresh_health) {
+  if (!refresh_health && complication_is_health(type)) {
+    return false;
+  }
+  char text[40];
+  build_complication_text(type, text, sizeof(text));
+  if (strcmp(text, cache) == 0) {
+    return false;
+  }
+  strcpy(cache, text);
+  return true;
 }
 
 // Rebuild the cached strings and report whether the static content needs a
 // repaint. The caller decides when to actually schedule that repaint.
 static bool update_dynamic_layers(void) {
-  // While Quiet Time hides the complications there is no reason to query the
-  // battery or health services, build strings, or repaint the static layer.
-  if (s_quiet) {
-    s_cache_valid = false;
-    return false;
-  }
   if (!s_cache_valid) {
-    for (int i = 0; i < SLOT_COUNT; i++) {
-      if (i == 1) continue;
-      build_slot_text(i, s_cache_bezel[i], sizeof(s_cache_bezel[i]));
+    if (s_quiet) {
+      build_complication_text(g_settings.quiet_top, s_cache_bezel[0],
+                              sizeof(s_cache_bezel[0]));
+      build_complication_text(g_settings.quiet_above, s_cache_above,
+                              sizeof(s_cache_above));
+    } else {
+      for (int i = 0; i < SLOT_COUNT; i++) {
+        if (i == 1) continue;
+        build_slot_text(i, s_cache_bezel[i], sizeof(s_cache_bezel[i]));
+      }
+      build_complication_text(g_settings.above, s_cache_above,
+                              sizeof(s_cache_above));
+      build_complication_text(g_settings.below, s_cache_below,
+                              sizeof(s_cache_below));
     }
-    build_center_text(g_settings.above, s_cache_above,
-                      sizeof(s_cache_above));
-    build_center_text(g_settings.below, s_cache_below,
-                      sizeof(s_cache_below));
     s_cache_valid = true;
     s_health_minutes_left = HEALTH_REFRESH_MINUTES - 1;
     return true;
@@ -103,6 +118,18 @@ static bool update_dynamic_layers(void) {
   }
 
   bool changed = false;
+  if (s_quiet) {
+    if (update_cached_text(g_settings.quiet_top, s_cache_bezel[0],
+                           sizeof(s_cache_bezel[0]), refresh_health)) {
+      changed = true;
+    }
+    if (update_cached_text(g_settings.quiet_above, s_cache_above,
+                           sizeof(s_cache_above), refresh_health)) {
+      changed = true;
+    }
+    return changed;
+  }
+
   for (int i = 0; i < SLOT_COUNT; i++) {
     if (i == 1) continue;
     uint8_t type = g_settings.slots[i];
@@ -117,21 +144,13 @@ static bool update_dynamic_layers(void) {
     }
   }
 
-  char text[40];
-  if (refresh_health || !complication_is_health(g_settings.above)) {
-    build_center_text(g_settings.above, text, sizeof(text));
-    if (strcmp(text, s_cache_above) != 0) {
-      strcpy(s_cache_above, text);
-      changed = true;
-    }
+  if (update_cached_text(g_settings.above, s_cache_above,
+                         sizeof(s_cache_above), refresh_health)) {
+    changed = true;
   }
-
-  if (refresh_health || !complication_is_health(g_settings.below)) {
-    build_center_text(g_settings.below, text, sizeof(text));
-    if (strcmp(text, s_cache_below) != 0) {
-      strcpy(s_cache_below, text);
-      changed = true;
-    }
+  if (update_cached_text(g_settings.below, s_cache_below,
+                         sizeof(s_cache_below), refresh_health)) {
+    changed = true;
   }
 
   return changed;
@@ -216,6 +235,7 @@ static bool refresh_quiet(void) {
   }
   s_quiet = quiet;
   s_cache_valid = false;
+  complications_update_battery_listener(s_quiet);
   return true;
 }
 
@@ -239,6 +259,9 @@ static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
       dynamic_changed || pending_refresh || pending_connection) {
     mark_static();
   }
+  if (quiet_changed) {
+    send_subscription_state();
+  }
 }
 
 static void focus_handler(bool in_focus) {
@@ -249,6 +272,7 @@ static void focus_handler(bool in_focus) {
     // while the face was unfocused.
     if (refresh_quiet()) {
       s_pending_refresh = true;
+      send_subscription_state();
     }
   }
 }
@@ -278,16 +302,29 @@ static void send_config_snapshot(void) {
   dict_write_int32(iter, MESSAGE_KEY_AccentColor, g_settings.accent_color);
   dict_write_int32(iter, MESSAGE_KEY_WeatherIconColor, g_settings.icon_color);
   dict_write_int32(iter, MESSAGE_KEY_DateBlock, g_settings.date_block);
-  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 6);
+  dict_write_int32(iter, MESSAGE_KEY_QuietSlot12, g_settings.quiet_top);
+  dict_write_int32(iter, MESSAGE_KEY_QuietSlotAbove, g_settings.quiet_above);
+  dict_write_int32(iter, MESSAGE_KEY_ConfigVersion, 7);
   app_message_outbox_send();
 }
 
-static void request_weather(void) {
+static bool needs_equal(ComplicationNeeds a, ComplicationNeeds b) {
+  return a.weather == b.weather && a.units == b.units &&
+         a.phone == b.phone && a.battery == b.battery;
+}
+
+static void send_subscription_state(void) {
   DictionaryIterator *iter;
   if (app_message_outbox_begin(&iter) != APP_MSG_OK) {
     return;
   }
-  dict_write_int32(iter, MESSAGE_KEY_WeatherRequest, 1);
+  ComplicationNeeds needs = complications_get_needs(s_quiet);
+  dict_write_int32(iter, MESSAGE_KEY_NeedWeather, needs.weather ? 1 : 0);
+  dict_write_int32(iter, MESSAGE_KEY_NeedUnits, needs.units ? 1 : 0);
+  dict_write_int32(iter, MESSAGE_KEY_NeedPhone, needs.phone ? 1 : 0);
+  if (needs.weather || needs.units || needs.phone) {
+    dict_write_int32(iter, MESSAGE_KEY_WeatherRequest, 1);
+  }
   app_message_outbox_send();
 }
 
@@ -346,6 +383,12 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     } else if (t->key == MESSAGE_KEY_DateBlock) {
       g_settings.date_block = t->value->int32;
       changed = true;
+    } else if (t->key == MESSAGE_KEY_QuietSlot12) {
+      g_settings.quiet_top = t->value->int32;
+      changed = true;
+    } else if (t->key == MESSAGE_KEY_QuietSlotAbove) {
+      g_settings.quiet_above = t->value->int32;
+      changed = true;
     }
     t = dict_read_next(iter);
   }
@@ -360,6 +403,12 @@ static bool apply_settings_message(DictionaryIterator *iter) {
     }
     if (g_settings.below >= COMP_COUNT) {
       g_settings.below = COMP_WEATHER;
+    }
+    if (g_settings.quiet_top >= COMP_COUNT) {
+      g_settings.quiet_top = COMP_BATTERY;
+    }
+    if (g_settings.quiet_above >= COMP_COUNT) {
+      g_settings.quiet_above = COMP_EMPTY;
     }
     if (g_settings.temp_f > 1) {
       g_settings.temp_f = 0;
@@ -388,19 +437,20 @@ static bool apply_settings_message(DictionaryIterator *iter) {
 }
 
 static void inbox_received(DictionaryIterator *iter, void *context) {
+  ComplicationNeeds old_needs = complications_get_needs(s_quiet);
   bool quiet_changed = refresh_quiet();
   bool weather_changed = weather_handle_message(iter);
   bool phone_changed = phone_handle_message(iter);
   bool settings_changed = apply_settings_message(iter);
 
   bool wants_config = false;
-  bool wants_weather = false;
+  bool wants_subscription_state = false;
   Tuple *t = dict_read_first(iter);
   while (t) {
     if (t->key == MESSAGE_KEY_ConfigRequest) {
       wants_config = true;
-    } else if (t->key == MESSAGE_KEY_WeatherRequest) {
-      wants_weather = true;
+    } else if (t->key == MESSAGE_KEY_SubscriptionRequest) {
+      wants_subscription_state = true;
     }
     t = dict_read_next(iter);
   }
@@ -408,23 +458,30 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   if (wants_config) {
     send_config_snapshot();
   }
-  if (wants_weather) {
-    request_weather();
-  }
   if (settings_changed) {
     // User settings changes are the one immediate repaint path.
     s_cache_valid = false;
     s_pending_refresh = false;
     s_pending_connection_refresh = false;
+    complications_update_battery_listener(s_quiet);
     update_dynamic_layers();
     redraw_all();
-  } else if (quiet_changed ||
-             (!s_quiet && (weather_changed || phone_changed))) {
-    // Defer Quiet Time, weather and phone-battery changes to the next tick.
-    if (quiet_changed) {
-      s_cache_valid = false;
+  } else {
+    ComplicationNeeds visible_needs = complications_get_needs(s_quiet);
+    bool visible_data_changed =
+        (weather_changed && visible_needs.weather) ||
+        (phone_changed && visible_needs.phone);
+    if (quiet_changed || visible_data_changed) {
+      // Defer Quiet Time and visible data changes to the next tick.
+      if (quiet_changed) {
+        s_cache_valid = false;
+      }
+      s_pending_refresh = true;
     }
-    s_pending_refresh = true;
+  }
+  ComplicationNeeds new_needs = complications_get_needs(s_quiet);
+  if (wants_subscription_state || !needs_equal(old_needs, new_needs)) {
+    send_subscription_state();
   }
 }
 
@@ -453,6 +510,7 @@ static void window_load(Window *window) {
   s_cache_valid = false;
   s_pending_refresh = false;
   s_pending_connection_refresh = false;
+  complications_update_battery_listener(s_quiet);
   update_dynamic_layers();
   redraw_all();
 }
@@ -498,7 +556,7 @@ static void init(void) {
   app_message_register_outbox_failed(outbox_failed);
   app_message_open(512, 512);
 
-  request_weather();
+  send_subscription_state();
 }
 
 static void deinit(void) {

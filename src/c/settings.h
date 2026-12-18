@@ -3,7 +3,7 @@
 #include <pebble.h>
 
 #define SLOT_COUNT 6
-#define SETTINGS_VERSION 6
+#define SETTINGS_VERSION 7
 #define SETTINGS_PERSIST_KEY 1
 
 typedef enum {
@@ -58,6 +58,8 @@ typedef struct {
   bool hatch_hours;
   uint8_t above;  // complication above the hour, default empty
   uint8_t below;  // complication below the time, default weather
+  uint8_t quiet_top;    // Quiet Time 12 o'clock complication, default battery
+  uint8_t quiet_above;  // Quiet Time above-hour complication, default empty
   uint8_t text_color;
   uint8_t accent_color;
   uint8_t icon_color;

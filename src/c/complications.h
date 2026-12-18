@@ -12,10 +12,23 @@ void complication_build_text(uint8_t type, char *buffer, size_t size,
 void complication_build_date_block(uint8_t format, char *buffer, size_t size,
                                    struct tm *now);
 
+typedef struct {
+  bool weather;
+  bool units;
+  bool phone;
+  bool battery;
+} ComplicationNeeds;
+
+// Which complication data sources are needed by the currently visible
+// complications. Quiet Time hides everything except a 12 o'clock battery.
+ComplicationNeeds complications_get_needs(bool quiet);
+
 // Battery state is updated by the battery service callback so the minute
-// repaint does not need to poll the service.
+// repaint does not need to poll the service. The listener is subscribed only
+// while a visible complication needs it; pass the current Quiet Time state.
 void complications_init(void);
 void complications_deinit(void);
+void complications_update_battery_listener(bool quiet);
 
 // True for complications backed by health_service_sum_today().
 bool complication_is_health(uint8_t type);

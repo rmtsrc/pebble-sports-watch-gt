@@ -23,7 +23,7 @@
 #define DATE_BASELINE 64
 #define DATE_RIGHT 231
 
-#define ABOVE_BASELINE 62
+#define ABOVE_BASELINE DATE_BASELINE
 #define ABOVE_WEATHER_BASELINE 74
 #define ABOVE_ICON_Y 46
 #define BELOW_BASELINE 191
@@ -76,12 +76,10 @@ static void draw_ticks(GContext *ctx) {
   }
 }
 
-static void face_draw_bezel_slot(GContext *ctx, int slot, struct tm *now) {
-  if (slot < 0 || slot >= SLOT_COUNT || slot == 1) {
-    return;
-  }
-  uint8_t type = g_settings.slots[slot];
-  if (type == COMP_EMPTY) {
+static void face_draw_bezel_complication(GContext *ctx, int slot,
+                                         uint8_t type, struct tm *now) {
+  if (slot < 0 || slot >= SLOT_COUNT || slot == 1 ||
+      type == COMP_EMPTY) {
     return;
   }
   char label[40];
@@ -168,11 +166,10 @@ static void draw_center_complication(GContext *ctx, uint8_t type,
   }
 }
 
-static void draw_above(GContext *ctx, struct tm *now) {
-  bool weather = g_settings.above == COMP_WEATHER && g_weather.valid;
+static void draw_above(GContext *ctx, struct tm *now, uint8_t type) {
+  bool weather = type == COMP_WEATHER && g_weather.valid;
   int baseline = weather ? ABOVE_WEATHER_BASELINE : ABOVE_BASELINE;
-  draw_center_complication(ctx, g_settings.above, now, baseline,
-                           ABOVE_ICON_Y);
+  draw_center_complication(ctx, type, now, baseline, ABOVE_ICON_Y);
 }
 
 static void draw_below(GContext *ctx, struct tm *now) {
@@ -185,23 +182,25 @@ void face_draw_static(GContext *ctx, struct tm *now, bool quiet) {
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_rect(ctx, GRect(0, 0, SCREEN_W, SCREEN_H), 0, GCornerNone);
 
-  // Quiet Time leaves the time and date visible. Skipping the ring, ticks,
-  // complications and weather avoids redrawing their glyphs and data.
+  // Quiet Time hides the ring, ticks and most complications, using its own
+  // complication choices for the 12 o'clock slot and above the hour.
   if (!quiet) {
     draw_ring(ctx);
     draw_ticks(ctx);
     font_arc_begin();
     for (int i = 0; i < SLOT_COUNT; i++) {
-      face_draw_bezel_slot(ctx, i, now);
+      face_draw_bezel_complication(ctx, i, g_settings.slots[i], now);
     }
+    font_arc_flush(ctx);
+  } else {
+    font_arc_begin();
+    face_draw_bezel_complication(ctx, 0, g_settings.quiet_top, now);
     font_arc_flush(ctx);
   }
 
   draw_hours(ctx, now);
 
-  if (!quiet) {
-    draw_above(ctx, now);
-  }
+  draw_above(ctx, now, quiet ? g_settings.quiet_above : g_settings.above);
   draw_date(ctx, now);
   if (!quiet) {
     draw_below(ctx, now);
