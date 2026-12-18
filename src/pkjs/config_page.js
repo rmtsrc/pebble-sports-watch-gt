@@ -9,7 +9,7 @@ var rajdhani = require('./rajdhani_font');
 
 var DEFAULTS = {
   Slot12: 1,
-  Slot2: 0,
+  Slot2: 6,
   Slot4: 2,
   Slot6: 3,
   Slot8: 4,
@@ -23,13 +23,20 @@ var DEFAULTS = {
   TextColor: 0,
   AccentColor: 1,
   WeatherIconColor: 2,
-  DateBlock: 0
+  DateBlock: 0,
+  Style: 0
 };
 
 var DATE_BLOCK_OPTIONS = [
   { value: 0, label: 'Day + date (THU 17)' },
   { value: 1, label: 'Month + year (DEC 26)' },
   { value: 2, label: 'Off' }
+];
+
+var STYLE_OPTIONS = [
+  { value: 0, label: 'Digital - Big Hour' },
+  { value: 1, label: 'Digital' },
+  { value: 2, label: 'Analog' }
 ];
 
 var COLORS = [
@@ -46,6 +53,7 @@ var COLORS = [
 
 var SLOTS = [
   { key: 'Slot12', angle: 0, name: '12 o’clock', hint: 'top' },
+  { key: 'Slot2', angle: 60, name: '2 o’clock', hint: 'upper right' },
   { key: 'Slot4', angle: 120, name: '4 o’clock', hint: 'lower right' },
   { key: 'Slot6', angle: 180, name: '6 o’clock', hint: 'bottom' },
   { key: 'Slot8', angle: 240, name: '8 o’clock', hint: 'lower left' },
@@ -75,7 +83,8 @@ var OPTIONS = [
   { value: 17, label: 'Humidity', sample: 'HUM 65%', category: 'Weather' },
   { value: 18, label: 'Phone battery', sample: 'PHN 82%', category: 'Status' },
   { value: 19, label: 'Next alarm', sample: 'ALM 07:30', category: 'Status' },
-  { value: 20, label: 'Month name', sample: 'JANUARY', category: 'Time & Date' }
+  { value: 20, label: 'Month name', sample: 'JANUARY', category: 'Time & Date' },
+  { value: 21, label: 'Time', sample: '09:29', category: 'Time & Date' }
 ];
 
 function optionsHtml(selectedValue) {
@@ -122,14 +131,27 @@ function buildHtml(settings) {
     }
   }
 
+  var bigHourStyle = Number(merged.Style) === 0;
   var slotRows = SLOTS.map(function (slot) {
     var choices = optionsHtml(merged[slot.key]);
-    return '<label class="slot">' +
+    var disabled = slot.key === 'Slot2' && bigHourStyle;
+    return '<label class="slot' + (disabled ? ' slot-disabled' : '') +
+      '" data-slot="' + slot.key + '">' +
       '<span class="slot-name">' + slot.name +
       '<small>' + slot.hint + '</small></span>' +
-      '<select data-key="' + slot.key + '">' + choices + '</select>' +
+      '<select data-key="' + slot.key + '"' +
+      (disabled ? ' disabled' : '') + '>' + choices + '</select>' +
       '</label>';
   }).join('');
+
+  var styleChoices = STYLE_OPTIONS.map(function (option) {
+    return '<option value="' + option.value + '"' +
+      (Number(merged.Style) === option.value ? ' selected' : '') +
+      '>' + option.label + '</option>';
+  }).join('');
+  var styleRow = '<label class="slot">' +
+    '<span class="slot-name">Time style<small>watch face layout</small></span>' +
+    '<select data-key="Style">' + styleChoices + '</select></label>';
 
   function centerRow(key, name, hint) {
     var choices = optionsHtml(merged[key]);
@@ -244,8 +266,9 @@ function buildHtml(settings) {
     color: var(--muted);
   }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .grid .slot:last-child { grid-column: 1 / -1; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .slot-disabled { opacity: .5; }
+  select:disabled { opacity: .7; cursor: not-allowed; }
   @media (max-width: 560px) { .grid, .grid2 { grid-template-columns: 1fr; } }
   .grid-note { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 10px 2px 0; }
   .slot {
@@ -326,9 +349,14 @@ function buildHtml(settings) {
   <div class="preview" id="preview"></div>
 
   <section>
+    <h2>Style</h2>
+    ${styleRow}
+  </section>
+
+  <section>
     <h2>Bezel complications</h2>
     <div class="grid">${slotRows}</div>
-    <p class="grid-note">The 2 o’clock gap is reserved for the weekday, date and minutes.</p>
+    <p class="grid-note" id="bezel-note">${bigHourStyle ? 'The 2 o’clock gap is reserved for the weekday, date and minutes.' : 'The 2 o’clock complication is available in Digital and Analog styles.'}</p>
   </section>
 
   <section>
@@ -358,7 +386,7 @@ function buildHtml(settings) {
       <label class="switch"><input type="checkbox" id="ring"><span></span></label>
     </div>
     <div class="row">
-      <span class="row-label">Hatch the hours<small>Diagonal lines through the big digits</small></span>
+      <span class="row-label">Hatch the hours<small>Diagonal lines through digits or minute hand</small></span>
       <label class="switch"><input type="checkbox" id="hatch"><span></span></label>
     </div>
   </section>
@@ -409,6 +437,7 @@ function readForm() {
   out.HatchHours = byId('hatch').checked ? 1 : 0;
   out.SlotAbove = Number(document.querySelector('select[data-key="SlotAbove"]').value);
   out.SlotBelow = Number(document.querySelector('select[data-key="SlotBelow"]').value);
+  out.Style = Number(document.querySelector('select[data-key="Style"]').value);
   out.QuietSlot12 = Number(document.querySelector('select[data-key="QuietSlot12"]').value);
   out.QuietSlotAbove = Number(document.querySelector('select[data-key="QuietSlotAbove"]').value);
   out.TextColor = Number(document.querySelector('select[data-key="TextColor"]').value);
@@ -425,6 +454,30 @@ function renderPreview() {
   var textColor = colorHex(s.TextColor);
   var accentColor = colorHex(s.AccentColor);
   var iconColor = colorHex(s.WeatherIconColor);
+  var style = Number(s.Style);
+  var digital = style === 1;
+  var analog = style === 2;
+
+  function handPolygon(deg, length, shoulder, baseHalf, maxHalf) {
+    var rad = deg * Math.PI / 180;
+    var local = [
+      [0, -baseHalf], [shoulder, -maxHalf], [length, 0],
+      [shoulder, maxHalf], [0, baseHalf]
+    ];
+    return local.map(function (p) {
+      var along = p[0];
+      var lateral = p[1];
+      var x = 130 + along * Math.sin(rad) + lateral * Math.cos(rad);
+      var y = 130 - along * Math.cos(rad) + lateral * Math.sin(rad);
+      return x.toFixed(2) + ',' + y.toFixed(2);
+    }).join(' ');
+  }
+  var hourAngle = 9 * 30 + 29 * 0.5;
+  var minuteAngle = 29 * 6;
+  var hourPoly = analog ? handPolygon(hourAngle, 64, 38, 3, 7) : '';
+  var hourBorderPoly = analog ? handPolygon(hourAngle, 65, 38, 4, 8) : '';
+  var minutePoly = analog ? handPolygon(minuteAngle, 86, 58, 3, 6) : '';
+  var minuteBorderPoly = analog ? handPolygon(minuteAngle, 87, 58, 4, 7) : '';
 
   function arcPoint(deg, radius) {
     var a = deg * Math.PI / 180;
@@ -523,11 +576,15 @@ function renderPreview() {
     '<pattern id="hatchFill" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">' +
     '<rect width="1" height="9" fill="#000"/></pattern>' +
     '<clipPath id="hatchClip"><rect x="68" y="78" width="68" height="94"/></clipPath>' +
+    '<clipPath id="digitalHatchClip"><rect x="40" y="103" width="84" height="54"/></clipPath>' +
     '</defs>');
   bits.push('<circle cx="130" cy="130" r="129" fill="#000"/>');
 
   if (Number(s.ShowRing)) {
     var segs = [[334, 360], [0, 26], [94, 146], [154, 206], [214, 266], [274, 326]];
+    if (style !== 0) {
+      segs.push([34, 86]);
+    }
     for (var k = 0; k < segs.length; k++) {
       bits.push('<path d="' + arcPath(segs[k][0], segs[k][1], 105) +
         '" fill="none" stroke="#5a5a5a" stroke-width="2"/>');
@@ -541,28 +598,65 @@ function renderPreview() {
       '" stroke="' + accentColor + '" stroke-width="4" stroke-linecap="round"/>');
   }
 
+  if (analog) {
+    for (var hi = 0; hi < 12; hi += 2) {
+      var hp = arcPoint(hi * 30, 100);
+      bits.push('<circle cx="' + hp.x.toFixed(2) + '" cy="' + hp.y.toFixed(2) +
+        '" r="2" fill="' + accentColor + '"/>');
+    }
+    for (var mi = 0; mi < 60; mi++) {
+      var mp0 = arcPoint(mi * 6, 93);
+      var mp1 = arcPoint(mi * 6, 97);
+      bits.push('<line x1="' + mp0.x.toFixed(2) + '" y1="' + mp0.y.toFixed(2) +
+        '" x2="' + mp1.x.toFixed(2) + '" y2="' + mp1.y.toFixed(2) +
+        '" stroke="' + textColor + '" stroke-width="' +
+        (mi % 5 === 0 ? 2 : 1) + '"/>');
+    }
+  }
+
   for (var j = 0; j < SLOTS.length; j++) {
+    if (SLOTS[j].key === 'Slot2' && style === 0) continue;
     var label = sampleFor(s[SLOTS[j].key]);
     if (label) bits.push(bezelLabel(label, SLOTS[j].angle));
   }
 
-  bits.push('<text x="130" y="162" text-anchor="middle" font-family="' +
-    FONT + '" font-weight="600" font-size="115" fill="' + textColor + '">09</text>');
-  if (Number(s.HatchHours)) {
+  if (digital) {
+    bits.push('<text x="130" y="156" text-anchor="middle" font-family="' +
+      FONT + '" font-weight="600" font-size="80" fill="' + textColor +
+      '">09:29</text>');
+    if (Number(s.HatchHours)) {
+      bits.push('<text x="130" y="156" text-anchor="middle" font-family="' +
+        FONT + '" font-weight="600" font-size="80" fill="url(#hatchFill)" ' +
+        'clip-path="url(#digitalHatchClip)">09:29</text>');
+    }
+  } else if (analog) {
+    bits.push('<polygon points="' + hourBorderPoly + '" fill="#000"/>');
+    bits.push('<polygon points="' + hourPoly + '" fill="' + textColor + '"/>');
+    bits.push('<polygon points="' + minuteBorderPoly + '" fill="#000"/>');
+    bits.push('<polygon points="' + minutePoly + '" fill="' + textColor + '"/>');
+    if (Number(s.HatchHours)) {
+      bits.push('<polygon points="' + minutePoly + '" fill="url(#hatchFill)"/>');
+    }
+    bits.push('<circle cx="130" cy="130" r="3" fill="' + accentColor + '"/>');
+  } else {
     bits.push('<text x="130" y="162" text-anchor="middle" font-family="' +
-      FONT + '" font-weight="600" font-size="115" fill="url(#hatchFill)" ' +
-      'clip-path="url(#hatchClip)">09</text>');
-  }
+      FONT + '" font-weight="600" font-size="115" fill="' + textColor + '">09</text>');
+    if (Number(s.HatchHours)) {
+      bits.push('<text x="130" y="162" text-anchor="middle" font-family="' +
+        FONT + '" font-weight="600" font-size="115" fill="url(#hatchFill)" ' +
+        'clip-path="url(#hatchClip)">09</text>');
+    }
 
-  bits.push('<text x="232" y="108" text-anchor="end" font-family="' + FONT +
-    '" font-weight="700" font-size="44" fill="' + textColor + '">29</text>');
-  var dateBlock = Number(s.DateBlock);
-  if (dateBlock !== 2) {
-    var dateText = dateBlock === 1 ? 'DEC 26' : 'SAT 12';
-    bits.push('<text x="231" y="64" text-anchor="end" font-family="' + FONT +
-      '" font-weight="600" font-size="18" fill="' + textColor + '">' +
-      dateText + '</text>');
-    bits.push('<line x1="182" y1="71" x2="232" y2="71" stroke="' + accentColor + '" stroke-width="3"/>');
+    bits.push('<text x="232" y="108" text-anchor="end" font-family="' + FONT +
+      '" font-weight="700" font-size="44" fill="' + textColor + '">29</text>');
+    var dateBlock = Number(s.DateBlock);
+    if (dateBlock !== 2) {
+      var dateText = dateBlock === 1 ? 'DEC 26' : 'SAT 12';
+      bits.push('<text x="231" y="64" text-anchor="end" font-family="' + FONT +
+        '" font-weight="600" font-size="18" fill="' + textColor + '">' +
+        dateText + '</text>');
+      bits.push('<line x1="182" y1="71" x2="232" y2="71" stroke="' + accentColor + '" stroke-width="3"/>');
+    }
   }
 
   var unitLine = Number(SETTINGS.UnitsTemp) ? 'FOG 39°F' : 'FOG 4°C';
@@ -594,14 +688,32 @@ function renderPreview() {
     chip.style.background = colorHex(s[chip.getAttribute('data-chip')]);
   });
 }
+function updateStyleControls() {
+  var styleEl = document.querySelector('select[data-key="Style"]');
+  var bigHour = styleEl && Number(styleEl.value) === 0;
+  var slot2 = document.querySelector('select[data-key="Slot2"]');
+  if (slot2) slot2.disabled = bigHour;
+  var row = document.querySelector('[data-slot="Slot2"]');
+  if (row) row.classList.toggle('slot-disabled', bigHour);
+  var note = byId('bezel-note');
+  if (note) {
+    note.textContent = bigHour ?
+      'The 2 o’clock gap is reserved for the weekday, date and minutes.' :
+      'The 2 o’clock complication is available in Digital and Analog styles.';
+  }
+}
 document.querySelectorAll('select').forEach(function (el) {
-  el.addEventListener('change', renderPreview);
+  el.addEventListener('change', function () {
+    updateStyleControls();
+    renderPreview();
+  });
 });
 byId('ring').addEventListener('change', renderPreview);
 byId('hatch').addEventListener('change', renderPreview);
 
 byId('ring').checked = !!Number(SETTINGS.ShowRing);
 byId('hatch').checked = !!Number(SETTINGS.HatchHours);
+updateStyleControls();
 renderPreview();
 if (document.fonts && document.fonts.ready) {
   document.fonts.ready.then(renderPreview);
@@ -629,6 +741,7 @@ function resetToDefaults() {
   });
   byId('ring').checked = !!Number(DEFAULTS.ShowRing);
   byId('hatch').checked = !!Number(DEFAULTS.HatchHours);
+  updateStyleControls();
   renderPreview();
 }
 

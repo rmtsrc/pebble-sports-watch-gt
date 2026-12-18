@@ -3,7 +3,7 @@
 #include <pebble.h>
 
 #define SLOT_COUNT 6
-#define SETTINGS_VERSION 7
+#define SETTINGS_VERSION 8
 #define SETTINGS_PERSIST_KEY 1
 
 typedef enum {
@@ -28,6 +28,7 @@ typedef enum {
   COMP_PHONE_BATTERY = 18,
   COMP_ALARM = 19,
   COMP_MONTH = 20,
+  COMP_TIME = 21,
   COMP_COUNT
 } ComplicationType;
 
@@ -37,6 +38,13 @@ typedef enum {
   DATE_BLOCK_OFF,           // hide the text and red rule above the minutes
   DATE_BLOCK_COUNT
 } DateBlockFormat;
+
+typedef enum {
+  WATCH_STYLE_BIG_HOUR = 0,
+  WATCH_STYLE_DIGITAL,
+  WATCH_STYLE_ANALOG,
+  WATCH_STYLE_COUNT
+} WatchStyle;
 
 typedef enum {
   COLOR_WHITE = 0,
@@ -64,6 +72,7 @@ typedef struct {
   uint8_t accent_color;
   uint8_t icon_color;
   uint8_t date_block;
+  uint8_t style;
   // Units received from the Pebble app's system unit preferences.
   uint8_t temp_f;
   uint8_t distance_mi;
@@ -76,7 +85,7 @@ void settings_load(void);
 void settings_save(void);
 
 // Slot order: 0 = 12 o'clock, then 2, 4, 6, 8 and 10 o'clock.
-// The 2 o'clock slot is reserved for the date/minutes block.
+// The 2 o'clock slot is hidden in Digital - Big Hour style.
 int settings_slot_angle(int slot);
 
 GColor settings_text_color(void);

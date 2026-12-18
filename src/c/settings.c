@@ -6,7 +6,7 @@ Settings g_settings;
 
 static const uint8_t k_default_slots[SLOT_COUNT] = {
     COMP_BATTERY,      // 12
-    COMP_EMPTY,        // 2
+    COMP_DATE,         // 2 (Digital style only)
     COMP_STEPS,        // 4
     COMP_WEATHER_HL,   // 6
     COMP_WIND,         // 8
@@ -26,6 +26,7 @@ static void settings_reset(void) {
   g_settings.accent_color = COLOR_RED;
   g_settings.icon_color = COLOR_YELLOW;
   g_settings.date_block = DATE_BLOCK_DAY;
+  g_settings.style = WATCH_STYLE_BIG_HOUR;
   memcpy(g_settings.slots, k_default_slots, sizeof(k_default_slots));
 }
 
@@ -67,6 +68,9 @@ static void settings_validate(void) {
   }
   if (g_settings.date_block >= DATE_BLOCK_COUNT) {
     g_settings.date_block = DATE_BLOCK_DAY;
+  }
+  if (g_settings.style >= WATCH_STYLE_COUNT) {
+    g_settings.style = WATCH_STYLE_BIG_HOUR;
   }
 }
 

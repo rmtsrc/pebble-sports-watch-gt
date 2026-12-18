@@ -6,10 +6,16 @@
 void font_init(void);
 void font_deinit(void);
 
+// Load only the fonts and hatch bitmap needed by the active style/toggle.
+void font_configure(uint8_t style, bool hatch_hours);
+
 // Large centre digits, drawn centred on the screen with the ink bottom at
 // baseline_y. Returns the advance width in pixels.
 int font_draw_big(GContext *ctx, const char *text, int baseline_y,
                     GColor color);
+
+// Advance width of large centre digits without drawing.
+int font_measure_big(const char *text);
 
 // The triangular hatch glyph from the big font, aligned over the hour text.
 void font_draw_hatch(GContext *ctx, const char *hour_text, int baseline_y);
@@ -17,6 +23,15 @@ void font_draw_hatch(GContext *ctx, const char *hour_text, int baseline_y);
 // Minute digits.
 void font_draw_minutes(GContext *ctx, const char *text, int right_x,
                          int baseline_y, GColor color);
+
+// Combined hours and minutes for Digital style, centred on the screen.
+// Returns the advance width in pixels.
+int font_draw_digital_time(GContext *ctx, const char *text, int baseline_y,
+                           GColor color);
+
+// The hatch pattern clipped to the hour portion of a Digital-style time.
+void font_draw_digital_hatch(GContext *ctx, const char *time_text,
+                             const char *hour_text, int baseline_y);
 
 // Small text (date, weather, centre complications), with the ink bottom at
 // baseline_y. `align_x` is the left/centre/right anchor.

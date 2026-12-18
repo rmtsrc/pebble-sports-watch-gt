@@ -1,7 +1,7 @@
 {
   "name": "sports-watch-gt",
   "author": "rmt/src",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "keywords": [
     "pebble-watchface",
     "Infocal"
@@ -47,6 +47,7 @@
       "HatchHours",
       "SlotAbove",
       "SlotBelow",
+      "Style",
       "QuietSlot12",
       "QuietSlotAbove",
       "WeatherTemp",
@@ -65,6 +66,7 @@
       "WeatherValid",
       "WeatherRequest",
       "NeedWeather",
+      "WeatherFields",
       "NeedUnits",
       "NeedPhone",
       "SubscriptionRequest",
@@ -97,6 +99,13 @@
           "type": "font",
           "characterRegex": "[A-Z0-9 %\\-.:°/]",
           "pixelHeight": 18
+        },
+        {
+          "file": "fonts/source/Rajdhani-SemiBold.ttf",
+          "name": "RAJDHANI_DIGITAL",
+          "type": "font",
+          "characterRegex": "[0-9:]",
+          "pixelHeight": 80
         },
         {
           "file": "images/bz_a00.png",
