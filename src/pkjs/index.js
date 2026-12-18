@@ -20,6 +20,7 @@ var phoneSubscription = null;
 var weatherNeeded = false;
 var unitsNeeded = false;
 var phoneNeeded = false;
+var weatherFields = 0;
 var lastWeatherDict = null;
 var lastUnitsDict = null;
 var lastPhoneDict = null;
@@ -57,6 +58,40 @@ function pumpMessageQueue() {
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
+}
+
+function dictEqual(a, b) {
+  if (!a || !b) {
+    return false;
+  }
+  var keysA = Object.keys(a);
+  var keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) {
+    return false;
+  }
+  for (var i = 0; i < keysA.length; i++) {
+    var key = keysA[i];
+    if (a[key] !== b[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function dictDelta(next, previous) {
+  if (!previous) {
+    return next;
+  }
+  var delta = {};
+  var changed = false;
+  for (var key in next) {
+    if (Object.prototype.hasOwnProperty.call(next, key) &&
+        next[key] !== previous[key]) {
+      delta[key] = next[key];
+      changed = true;
+    }
+  }
+  return changed ? delta : null;
 }
 
 function loadSettings() {
@@ -251,67 +286,120 @@ function conditionOf(properties) {
   return CONDITION_CODES.unknown;
 }
 
-function buildWeatherDict(properties) {
-  var nowSec = Math.floor(Date.now() / 1000);
+var WEATHER_FIELD_PROPERTIES = [
+  [1, ['temperature']],
+  [2, ['high']],
+  [4, ['low']],
+  [8, ['condition_code']],
+  [16, ['precipitation']],
+  [32, ['sunrise', 'sunset', 'daily_sunrise', 'daily_sunset']],
+  [64, ['feels_like']],
+  [128, ['uv_index']],
+  [256, ['humidity']],
+  [512, ['wind_speed', 'wind_direction']]
+];
 
-  var temp = numericOf(properties.temperature);
-  if (!temp) {
-    return null;
+function weatherPropertiesFor(fields) {
+  var properties = [];
+  for (var i = 0; i < WEATHER_FIELD_PROPERTIES.length; i++) {
+    if (!(fields & WEATHER_FIELD_PROPERTIES[i][0])) {
+      continue;
+    }
+    var names = WEATHER_FIELD_PROPERTIES[i][1];
+    for (var j = 0; j < names.length; j++) {
+      if (properties.indexOf(names[j]) === -1) {
+        properties.push(names[j]);
+      }
+    }
   }
-  var high = numericOf(properties.high) || temp;
-  var low = numericOf(properties.low) || temp;
-
-  var condition = conditionOf(properties);
-
-  var precip = numericOf(properties.precipitation);
-  var wind = numericOf(properties.wind_speed);
-  var windDeg = numericOf(properties.wind_direction);
-  var feels = numericOf(properties.feels_like);
-  var uv = numericOf(properties.uv_index);
-  var humidity = numericOf(properties.humidity);
-
-  var dailyRise = seriesTimestamps(properties.daily_sunrise);
-  var dailySet = seriesTimestamps(properties.daily_sunset);
-  var sunriseToday = timestampOf(properties.sunrise);
-  if (sunriseToday === null && dailyRise.length > 0) {
-    sunriseToday = dailyRise[0];
-  }
-  var sunsetToday = timestampOf(properties.sunset);
-  if (sunsetToday === null && dailySet.length > 0) {
-    sunsetToday = dailySet[0];
-  }
-
-  var isDay = 1;
-  if (typeof sunriseToday === 'number' && typeof sunsetToday === 'number') {
-    isDay = (nowSec >= sunriseToday && nowSec < sunsetToday) ? 1 : 0;
-  } else if (dailyRise.length === 0 && dailySet.length === 0) {
-    // No sun data at all (e.g. polar day/night): treat as daytime.
-    isDay = 1;
-  }
-
-  var nextSunrise = nextSunTimestamp(properties.sunrise,
-    properties.daily_sunrise, nowSec);
-  var nextSunset = nextSunTimestamp(properties.sunset,
-    properties.daily_sunset, nowSec);
-
-  return {
-    WeatherTemp: Math.round(toCelsius(temp.value, temp.unit)),
-    WeatherHigh: Math.round(toCelsius(high.value, high.unit)),
-    WeatherLow: Math.round(toCelsius(low.value, low.unit)),
-    WeatherCode: condition,
-    WeatherIsDay: isDay,
-    WeatherPrecip: precip ? Math.max(0, Math.round(precip.value)) : 0,
-    WeatherWindKph: wind ? Math.round(toKph(wind.value, wind.unit)) : 0,
-    WeatherWindDeg: windDeg ? Math.round(windDeg.value) : 0,
-    WeatherFeels: feels ? Math.round(toCelsius(feels.value, feels.unit)) : -1000,
-    WeatherUv: uv ? Math.max(0, Math.round(uv.value)) : -1,
-    WeatherHumidity: humidity ? Math.max(0, Math.min(100, Math.round(humidity.value))) : -1,
-    WeatherSunrise: nextSunrise > 0 ? Math.floor(nextSunrise / 60) : -1,
-    WeatherSunset: nextSunset > 0 ? Math.floor(nextSunset / 60) : -1,
-    WeatherValid: 1
-  };
+  return properties;
 }
 
+function buildWeatherDict(properties, fields) {
+  var nowSec = Math.floor(Date.now() / 1000);
+  var dict = {};
+  var hasData = false;
+
+  var temp = numericOf(properties.temperature);
+  if ((fields & 1) && temp) {
+    dict.WeatherTemp = Math.round(toCelsius(temp.value, temp.unit));
+    hasData = true;
+  }
+  var high = numericOf(properties.high) || temp;
+  if ((fields & 2) && high) {
+    dict.WeatherHigh = Math.round(toCelsius(high.value, high.unit));
+    hasData = true;
+  }
+  var low = numericOf(properties.low) || temp;
+  if ((fields & 4) && low) {
+    dict.WeatherLow = Math.round(toCelsius(low.value, low.unit));
+    hasData = true;
+  }
+  if (fields & 8) {
+    dict.WeatherCode = conditionOf(properties);
+    hasData = true;
+  }
+  if (fields & 16) {
+    var precip = numericOf(properties.precipitation);
+    dict.WeatherPrecip = precip ? Math.max(0, Math.round(precip.value)) : 0;
+    hasData = true;
+  }
+  if (fields & 64) {
+    var feels = numericOf(properties.feels_like);
+    dict.WeatherFeels = feels ?
+      Math.round(toCelsius(feels.value, feels.unit)) : -1000;
+    hasData = true;
+  }
+  if (fields & 128) {
+    var uv = numericOf(properties.uv_index);
+    dict.WeatherUv = uv ? Math.max(0, Math.round(uv.value)) : -1;
+    hasData = true;
+  }
+  if (fields & 256) {
+    var humidity = numericOf(properties.humidity);
+    dict.WeatherHumidity = humidity ?
+      Math.max(0, Math.min(100, Math.round(humidity.value))) : -1;
+    hasData = true;
+  }
+  if (fields & 512) {
+    var wind = numericOf(properties.wind_speed);
+    var windDeg = numericOf(properties.wind_direction);
+    dict.WeatherWindKph = wind ? Math.round(toKph(wind.value, wind.unit)) : 0;
+    dict.WeatherWindDeg = windDeg ? Math.round(windDeg.value) : 0;
+    hasData = true;
+  }
+  if (fields & 32) {
+    var dailyRise = seriesTimestamps(properties.daily_sunrise);
+    var dailySet = seriesTimestamps(properties.daily_sunset);
+    var sunriseToday = timestampOf(properties.sunrise);
+    if (sunriseToday === null && dailyRise.length > 0) {
+      sunriseToday = dailyRise[0];
+    }
+    var sunsetToday = timestampOf(properties.sunset);
+    if (sunsetToday === null && dailySet.length > 0) {
+      sunsetToday = dailySet[0];
+    }
+    var isDay = 1;
+    if (typeof sunriseToday === 'number' && typeof sunsetToday === 'number') {
+      isDay = (nowSec >= sunriseToday && nowSec < sunsetToday) ? 1 : 0;
+    }
+    var nextSunrise = nextSunTimestamp(properties.sunrise,
+      properties.daily_sunrise, nowSec);
+    var nextSunset = nextSunTimestamp(properties.sunset,
+      properties.daily_sunset, nowSec);
+    dict.WeatherIsDay = isDay;
+    dict.WeatherSunrise = nextSunrise > 0 ?
+      Math.floor(nextSunrise / 60) : -1;
+    dict.WeatherSunset = nextSunset > 0 ?
+      Math.floor(nextSunset / 60) : -1;
+    hasData = true;
+  }
+  if (!hasData) {
+    return null;
+  }
+  dict.WeatherValid = 1;
+  return dict;
+}
 function onWeatherData(envelope) {
   if (!weatherNeeded) {
     return;
@@ -322,33 +410,40 @@ function onWeatherData(envelope) {
     debugLog('Weather plugin returned no locations');
     return;
   }
-  var dict = buildWeatherDict(location.properties || {});
+  var dict = buildWeatherDict(location.properties || {}, weatherFields);
   if (!dict) {
-    debugLog('Weather plugin returned no temperature');
+    debugLog('Weather plugin returned no usable data');
     return;
   }
-  debugLog('Weather: ' + JSON.stringify(dict));
-
-  sendAppMessage(dict, function () {
-    lastWeatherDict = dict;
-  }, function () {
+  var delta = dictDelta(dict, lastWeatherDict);
+  if (!delta) {
+    debugLog('Weather unchanged; skipping AppMessage');
+    return;
+  }
+  debugLog('Weather change: ' + JSON.stringify(delta));
+  lastWeatherDict = dict;
+  sendAppMessage(delta, function () {}, function () {
+    lastWeatherDict = null;
     debugLog('Weather AppMessage send failed');
   });
 }
 
-function subscribeWeather() {
-  if (weatherSubscription) {
+function subscribeWeather(fields) {
+  if (weatherSubscription && weatherFields === fields) {
     return;
   }
+  if (weatherSubscription) {
+    unsubscribeWeather();
+  }
+  var properties = weatherPropertiesFor(fields);
+  if (!properties.length) {
+    return;
+  }
+  weatherFields = fields;
   weatherSubscription = Pebble.subscribeToSource({
     category: 'weather',
     item: 'location',
-    properties: [
-      'temperature', 'high', 'low', 'condition_code',
-      'precipitation', 'feels_like', 'uv_index', 'humidity',
-      'wind_speed', 'wind_direction', 'sunrise', 'sunset',
-      'daily_sunrise', 'daily_sunset'
-    ],
+    properties: properties,
     onData: onWeatherData,
     onError: function (err) {
       debugLog('Weather plugin error: ' + (err && err.code) + ' ' +
@@ -367,6 +462,7 @@ function unsubscribeWeather() {
     debugLog('Weather unsubscribe failed: ' + err);
   }
   weatherSubscription = null;
+  weatherFields = 0;
 }
 
 function resendWeather() {
@@ -413,8 +509,13 @@ function onUnitsData(envelope) {
     return;
   }
   var dict = buildUnitsDict(units.properties || {});
+  if (dictEqual(dict, lastUnitsDict)) {
+    debugLog('Units unchanged; skipping AppMessage');
+    return;
+  }
   lastUnitsDict = dict;
   sendAppMessage(dict, function () {}, function () {
+    lastUnitsDict = null;
     debugLog('Units AppMessage send failed');
   });
 }
@@ -461,8 +562,13 @@ function onPhoneData(envelope) {
     value = 100;
   }
   var dict = { PhoneBattery: value };
+  if (dictEqual(dict, lastPhoneDict)) {
+    debugLog('Phone battery unchanged; skipping AppMessage');
+    return;
+  }
   lastPhoneDict = dict;
   sendAppMessage(dict, function () {}, function () {
+    lastPhoneDict = null;
     debugLog('Phone battery AppMessage send failed');
   });
 }
@@ -523,11 +629,21 @@ function syncSubscriptions(payload) {
   weatherNeeded = Number(payload.NeedWeather) !== 0;
   unitsNeeded = Number(payload.NeedUnits) !== 0;
   phoneNeeded = Number(payload.NeedPhone) !== 0;
+  var newWeatherFields = Number(payload.WeatherFields) || 0;
+  if (weatherNeeded && !newWeatherFields) {
+    newWeatherFields = 1023;
+  }
+  var weatherFieldsChanged = weatherNeeded &&
+    weatherSubscription && newWeatherFields !== weatherFields;
   debugLog('Subscriptions: weather=' + (weatherNeeded ? 1 : 0) +
+    ' fields=' + newWeatherFields +
     ' units=' + (unitsNeeded ? 1 : 0) + ' phone=' + (phoneNeeded ? 1 : 0));
 
   if (weatherNeeded) {
-    subscribeWeather();
+    if (weatherFieldsChanged) {
+      lastWeatherDict = null;
+    }
+    subscribeWeather(newWeatherFields);
   } else {
     unsubscribeWeather();
   }

@@ -27,20 +27,43 @@ static void battery_state_callback(BatteryChargeState state) {
   s_battery_dirty = true;
 }
 
-static bool complication_uses_weather(uint8_t type) {
+enum {
+  WEATHER_FIELD_TEMP = 1 << 0,
+  WEATHER_FIELD_HIGH = 1 << 1,
+  WEATHER_FIELD_LOW = 1 << 2,
+  WEATHER_FIELD_CONDITION = 1 << 3,
+  WEATHER_FIELD_PRECIP = 1 << 4,
+  WEATHER_FIELD_SUN = 1 << 5,
+  WEATHER_FIELD_FEELS = 1 << 6,
+  WEATHER_FIELD_UV = 1 << 7,
+  WEATHER_FIELD_HUMIDITY = 1 << 8,
+  WEATHER_FIELD_WIND = 1 << 9
+};
+
+static uint16_t weather_fields_for(uint8_t type) {
   switch (type) {
     case COMP_WEATHER_HL:
+      return WEATHER_FIELD_HIGH | WEATHER_FIELD_LOW |
+             WEATHER_FIELD_PRECIP;
     case COMP_WIND:
+      return WEATHER_FIELD_WIND;
     case COMP_SUN:
+      return WEATHER_FIELD_SUN;
     case COMP_TEMP:
+      return WEATHER_FIELD_TEMP;
     case COMP_CONDITION:
+      return WEATHER_FIELD_CONDITION;
     case COMP_WEATHER:
+      return WEATHER_FIELD_TEMP | WEATHER_FIELD_CONDITION |
+             WEATHER_FIELD_SUN;
     case COMP_FEELS:
+      return WEATHER_FIELD_FEELS;
     case COMP_UV:
+      return WEATHER_FIELD_UV;
     case COMP_HUMIDITY:
-      return true;
+      return WEATHER_FIELD_HUMIDITY;
     default:
-      return false;
+      return 0;
   }
 }
 
@@ -58,9 +81,15 @@ static bool complication_uses_units(uint8_t type) {
   }
 }
 
+bool complication_uses_weather(uint8_t type) {
+  return weather_fields_for(type) != 0;
+}
+
 static void accumulate_needs(uint8_t type, ComplicationNeeds *needs) {
-  if (complication_uses_weather(type)) {
+  uint16_t fields = weather_fields_for(type);
+  if (fields) {
     needs->weather = true;
+    needs->weather_fields |= fields;
   }
   if (complication_uses_units(type)) {
     needs->units = true;
@@ -74,7 +103,7 @@ static void accumulate_needs(uint8_t type, ComplicationNeeds *needs) {
 }
 
 ComplicationNeeds complications_get_needs(bool quiet) {
-  ComplicationNeeds needs = {false, false, false, false};
+  ComplicationNeeds needs = {false, false, false, false, 0};
   // Quiet Time uses its own two-slot set: 12 o'clock and above the hour.
   // Every other complication is hidden during Quiet Time.
   if (quiet) {
@@ -136,7 +165,7 @@ bool complication_is_health(uint8_t type) {
 }
 
 bool complication_is_time_based(uint8_t type) {
-  return type == COMP_TIME || type == COMP_SUN || type == COMP_ALARM;
+  return type == COMP_SUN || type == COMP_ALARM;
 }
 
 static void step_text(char *buffer, size_t size) {

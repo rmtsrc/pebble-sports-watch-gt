@@ -66,6 +66,7 @@
       "WeatherValid",
       "WeatherRequest",
       "NeedWeather",
+      "WeatherFields",
       "NeedUnits",
       "NeedPhone",
       "SubscriptionRequest",

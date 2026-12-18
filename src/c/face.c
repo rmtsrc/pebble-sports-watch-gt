@@ -157,11 +157,10 @@ static void draw_hours(GContext *ctx, struct tm *now) {
     }
     snprintf(hours, sizeof(hours), "%d", h);
   }
-  int width = font_draw_big(ctx, hours, HOUR_BASELINE, settings_text_color());
+  font_draw_big(ctx, hours, HOUR_BASELINE, settings_text_color());
   if (g_settings.hatch_hours) {
     font_draw_hatch(ctx, hours, HOUR_BASELINE);
   }
-  draw_disconnected_dot(ctx, width, 14, CY - 1);
 }
 
 static void draw_minutes(GContext *ctx, struct tm *now, GPoint origin) {
@@ -354,6 +353,59 @@ static void draw_below(GContext *ctx, struct tm *now) {
                            213);
 }
 
+static void draw_dynamic_time_complications(GContext *ctx, struct tm *now,
+                                            bool quiet) {
+  if (quiet) {
+    if (g_settings.quiet_top == COMP_TIME) {
+      font_arc_begin();
+      face_draw_bezel_complication(ctx, 0, g_settings.quiet_top, now);
+      font_arc_flush(ctx);
+    }
+    if (g_settings.quiet_above == COMP_TIME) {
+      draw_above(ctx, now, g_settings.quiet_above);
+    }
+    return;
+  }
+  bool any_bezel = false;
+  for (int i = 0; i < SLOT_COUNT; i++) {
+    if (i == 1 && g_settings.style == WATCH_STYLE_BIG_HOUR) continue;
+    if (g_settings.slots[i] == COMP_TIME) {
+      any_bezel = true;
+      break;
+    }
+  }
+  if (any_bezel) {
+    font_arc_begin();
+    for (int i = 0; i < SLOT_COUNT; i++) {
+      if (i == 1 && g_settings.style == WATCH_STYLE_BIG_HOUR) continue;
+      if (g_settings.slots[i] == COMP_TIME) {
+        face_draw_bezel_complication(ctx, i, g_settings.slots[i], now);
+      }
+    }
+    font_arc_flush(ctx);
+  }
+  if (g_settings.above == COMP_TIME) {
+    draw_above(ctx, now, g_settings.above);
+  }
+  if (g_settings.below == COMP_TIME) {
+    draw_center_complication(ctx, g_settings.below, now, BELOW_BASELINE, 213);
+  }
+}
+
+static void draw_big_hour_dot(GContext *ctx, struct tm *now) {
+  char hours[4];
+  if (clock_is_24h_style()) {
+    snprintf(hours, sizeof(hours), "%02d", now->tm_hour % 24);
+  } else {
+    int h = now->tm_hour % 12;
+    if (h == 0) {
+      h = 12;
+    }
+    snprintf(hours, sizeof(hours), "%d", h);
+  }
+  draw_disconnected_dot(ctx, font_measure_big(hours), 14, CY - 1);
+}
+
 void face_draw_static(GContext *ctx, struct tm *now, bool quiet) {
   graphics_context_set_antialiased(ctx, true);
   graphics_context_set_fill_color(ctx, GColorBlack);
@@ -369,6 +421,9 @@ void face_draw_static(GContext *ctx, struct tm *now, bool quiet) {
       if (i == 1 && g_settings.style == WATCH_STYLE_BIG_HOUR) {
         continue;
       }
+      if (g_settings.slots[i] == COMP_TIME) {
+        continue;
+      }
       face_draw_bezel_complication(ctx, i, g_settings.slots[i], now);
     }
     font_arc_flush(ctx);
@@ -376,32 +431,40 @@ void face_draw_static(GContext *ctx, struct tm *now, bool quiet) {
     if (g_settings.style == WATCH_STYLE_ANALOG) {
       draw_analog_minute_markers(ctx);
     }
-    font_arc_begin();
-    face_draw_bezel_complication(ctx, 0, g_settings.quiet_top, now);
-    font_arc_flush(ctx);
+    if (g_settings.quiet_top != COMP_TIME) {
+      font_arc_begin();
+      face_draw_bezel_complication(ctx, 0, g_settings.quiet_top, now);
+      font_arc_flush(ctx);
+    }
   }
 
   if (g_settings.style == WATCH_STYLE_BIG_HOUR) {
     draw_hours(ctx, now);
   }
 
-  draw_above(ctx, now, quiet ? g_settings.quiet_above : g_settings.above);
+  uint8_t above_type = quiet ? g_settings.quiet_above : g_settings.above;
+  if (above_type != COMP_TIME) {
+    draw_above(ctx, now, above_type);
+  }
   if (g_settings.style == WATCH_STYLE_BIG_HOUR) {
     draw_date(ctx, now);
   }
-  if (!quiet) {
+  if (!quiet && g_settings.below != COMP_TIME) {
     draw_below(ctx, now);
   }
 }
 
-void face_draw_minutes(GContext *ctx, struct tm *now, GPoint origin) {
+void face_draw_minutes(GContext *ctx, struct tm *now, GPoint origin,
+                       bool quiet) {
   // Child layers draw in local coordinates, so shift the fixed layout into
   // this small layer's frame.
   graphics_context_set_antialiased(ctx, true);
+  draw_dynamic_time_complications(ctx, now, quiet);
   if (g_settings.style == WATCH_STYLE_DIGITAL) {
     draw_digital_time(ctx, now, origin);
   } else if (g_settings.style == WATCH_STYLE_BIG_HOUR) {
     draw_minutes(ctx, now, origin);
+    draw_big_hour_dot(ctx, now);
   } else {
     draw_analog_hands(ctx, now, origin);
   }

@@ -17,6 +17,7 @@ typedef struct {
   bool units;
   bool phone;
   bool battery;
+  uint16_t weather_fields;
 } ComplicationNeeds;
 
 // Which complication data sources are needed by the currently visible
@@ -35,6 +36,9 @@ bool complications_take_battery_dirty(void);
 
 // True for complications backed by health_service_sum_today().
 bool complication_is_health(uint8_t type);
+
+// True for complications that consume weather plugin data.
+bool complication_uses_weather(uint8_t type);
 
 // True for complications whose visible value can change on a minute tick.
 bool complication_is_time_based(uint8_t type);

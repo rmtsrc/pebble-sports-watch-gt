@@ -6,10 +6,16 @@
 void font_init(void);
 void font_deinit(void);
 
+// Load only the fonts and hatch bitmap needed by the active style/toggle.
+void font_configure(uint8_t style, bool hatch_hours);
+
 // Large centre digits, drawn centred on the screen with the ink bottom at
 // baseline_y. Returns the advance width in pixels.
 int font_draw_big(GContext *ctx, const char *text, int baseline_y,
                     GColor color);
+
+// Advance width of large centre digits without drawing.
+int font_measure_big(const char *text);
 
 // The triangular hatch glyph from the big font, aligned over the hour text.
 void font_draw_hatch(GContext *ctx, const char *hour_text, int baseline_y);
