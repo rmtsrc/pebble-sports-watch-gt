@@ -21,13 +21,11 @@ static void phone_reset(void) {
 
 void phone_load(void) {
   phone_reset();
-  if (persist_exists(PHONE_PERSIST_KEY)) {
-    PhoneState stored;
-    int size = persist_read_data(PHONE_PERSIST_KEY, &stored, sizeof(stored));
-    if (size == (int)sizeof(stored) &&
-        stored.version == PHONE_STATE_VERSION) {
-      s_phone = stored;
-    }
+  PhoneState stored;
+  int size = persist_read_data(PHONE_PERSIST_KEY, &stored, sizeof(stored));
+  if (size == (int)sizeof(stored) &&
+      stored.version == PHONE_STATE_VERSION) {
+    s_phone = stored;
   }
 }
 

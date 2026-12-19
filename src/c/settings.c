@@ -76,13 +76,10 @@ static void settings_validate(void) {
 
 void settings_load(void) {
   settings_reset();
-  if (persist_exists(SETTINGS_PERSIST_KEY)) {
-    Settings stored;
-    int size = persist_read_data(SETTINGS_PERSIST_KEY, &stored,
-                                 sizeof(stored));
-    if (size == (int)sizeof(stored) && stored.version == SETTINGS_VERSION) {
-      g_settings = stored;
-    }
+  Settings stored;
+  int size = persist_read_data(SETTINGS_PERSIST_KEY, &stored, sizeof(stored));
+  if (size == (int)sizeof(stored) && stored.version == SETTINGS_VERSION) {
+    g_settings = stored;
   }
   settings_validate();
 }
