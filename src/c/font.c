@@ -60,11 +60,93 @@ static uint32_t s_glyph_clock;
 static GColor s_glyph_tint;
 static bool s_glyph_tint_valid;
 
-static int text_width(GFont font, const char *text) {
+#define WIDTH_CACHE_SLOTS 8
+#define WIDTH_CACHE_TEXT_MAX 20
+typedef struct {
+  GFont font;
+  char text[WIDTH_CACHE_TEXT_MAX];
+  int16_t width;
+  uint32_t last_used;
+  bool valid;
+} WidthCacheEntry;
+
+// Text layout is one of the most expensive parts of a redraw. Most measured
+// strings (hours, date, weather, complication labels, digital hours) repeat
+// between redraws, so keep a tiny LRU of recent measurements. The 60 minute
+// labels get a direct lookup table instead so the minute ticks become cache
+// hits after the first hour.
+static WidthCacheEntry s_width_cache[WIDTH_CACHE_SLOTS];
+static uint32_t s_width_clock;
+static int16_t s_minute_widths[60];
+static uint64_t s_minute_widths_valid;
+
+static void width_cache_clear(void) {
+  memset(s_width_cache, 0, sizeof(s_width_cache));
+  memset(s_minute_widths, 0, sizeof(s_minute_widths));
+  s_width_clock = 0;
+  s_minute_widths_valid = 0;
+}
+
+static int measure_text_width(GFont font, const char *text) {
   GRect box = GRect(0, 0, 300, 200);
   GSize size = graphics_text_layout_get_content_size(
       text, font, box, GTextOverflowModeFill, GTextAlignmentLeft);
   return size.w;
+}
+
+static int text_width(GFont font, const char *text) {
+  if (!text) {
+    return 0;
+  }
+  size_t len = strlen(text);
+  if (len > 0 && len < WIDTH_CACHE_TEXT_MAX) {
+    for (int i = 0; i < WIDTH_CACHE_SLOTS; i++) {
+      WidthCacheEntry *entry = &s_width_cache[i];
+      if (entry->valid && entry->font == font &&
+          strcmp(entry->text, text) == 0) {
+        entry->last_used = ++s_width_clock;
+        return entry->width;
+      }
+    }
+  }
+  int width = measure_text_width(font, text);
+  if (len > 0 && len < WIDTH_CACHE_TEXT_MAX) {
+    int slot = -1;
+    uint32_t oldest = 0xffffffffu;
+    for (int i = 0; i < WIDTH_CACHE_SLOTS; i++) {
+      if (!s_width_cache[i].valid) {
+        slot = i;
+        break;
+      }
+      if (s_width_cache[i].last_used < oldest) {
+        oldest = s_width_cache[i].last_used;
+        slot = i;
+      }
+    }
+    WidthCacheEntry *entry = &s_width_cache[slot];
+    entry->font = font;
+    memcpy(entry->text, text, len + 1);
+    entry->width = (int16_t)width;
+    entry->last_used = ++s_width_clock;
+    entry->valid = true;
+  }
+  return width;
+}
+
+static int minute_text_width(const char *text) {
+  if (text && text[0] >= '0' && text[0] <= '9' && text[1] >= '0' &&
+      text[1] <= '9' && text[2] == '\0') {
+    int index = (text[0] - '0') * 10 + (text[1] - '0');
+    uint64_t bit = 1ull << index;
+    if (s_minute_widths_valid & bit) {
+      return s_minute_widths[index];
+    }
+    int width = measure_text_width(s_mid, text);
+    s_minute_widths[index] = (int16_t)width;
+    s_minute_widths_valid |= bit;
+    return width;
+  }
+  return measure_text_width(s_mid, text);
 }
 
 static int bezel_glyph_index(uint8_t code) {
@@ -248,10 +330,12 @@ void font_configure(uint8_t style, bool hatch_hours) {
     gbitmap_destroy(s_hatch);
     s_hatch = NULL;
   }
+  width_cache_clear();
 }
 
 void font_init(void) {
   glyph_cache_clear();
+  width_cache_clear();
   s_big = NULL;
   s_mid = NULL;
   s_small = NULL;
@@ -281,6 +365,7 @@ void font_deinit(void) {
     gbitmap_destroy(s_hatch);
     s_hatch = NULL;
   }
+  width_cache_clear();
   glyph_cache_clear();
 }
 
@@ -311,20 +396,21 @@ void font_draw_hatch(GContext *ctx, const char *hour_text,
       GRect(left, baseline_y - HATCH_HEIGHT, 103, HATCH_HEIGHT));
 }
 
-void font_draw_minutes(GContext *ctx, const char *text, int right_x,
-                         int baseline_y, GColor color) {
+int font_draw_minutes(GContext *ctx, const char *text, int right_x,
+                      int baseline_y, GColor color) {
   graphics_context_set_text_color(ctx, color);
-  int width = text_width(s_mid, text);
+  int width = minute_text_width(text);
   graphics_draw_text(ctx, text, s_mid,
                      GRect(right_x - width, baseline_y - MID_INK_BOTTOM,
                            width + 8, MID_LINE + 10),
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  return width;
 }
 
 int font_draw_digital_time(GContext *ctx, const char *text, int baseline_y,
                            GColor color) {
   graphics_context_set_text_color(ctx, color);
-  int width = text_width(s_digital, text);
+  int width = measure_text_width(s_digital, text);
   graphics_draw_text(ctx, text, s_digital,
                      GRect(0, baseline_y - DIGITAL_INK_BOTTOM, 260,
                            DIGITAL_LINE + 20),
@@ -333,11 +419,11 @@ int font_draw_digital_time(GContext *ctx, const char *text, int baseline_y,
 }
 
 void font_draw_digital_hatch(GContext *ctx, const char *time_text,
-                             const char *hour_text, int baseline_y) {
+                             const char *hour_text, int baseline_y,
+                             int total_width) {
   if (!s_hatch || !time_text || !hour_text || !*hour_text) {
     return;
   }
-  int total_width = text_width(s_digital, time_text);
   int hour_width = text_width(s_digital, hour_text);
   if (hour_width <= 0) {
     return;

@@ -20,9 +20,9 @@ int font_measure_big(const char *text);
 // The triangular hatch glyph from the big font, aligned over the hour text.
 void font_draw_hatch(GContext *ctx, const char *hour_text, int baseline_y);
 
-// Minute digits.
-void font_draw_minutes(GContext *ctx, const char *text, int right_x,
-                         int baseline_y, GColor color);
+// Minute digits. Returns the measured text width in pixels.
+int font_draw_minutes(GContext *ctx, const char *text, int right_x,
+                      int baseline_y, GColor color);
 
 // Combined hours and minutes for Digital style, centred on the screen.
 // Returns the advance width in pixels.
@@ -30,8 +30,10 @@ int font_draw_digital_time(GContext *ctx, const char *text, int baseline_y,
                            GColor color);
 
 // The hatch pattern clipped to the hour portion of a Digital-style time.
+// Pass the full time width already returned by font_draw_digital_time().
 void font_draw_digital_hatch(GContext *ctx, const char *time_text,
-                             const char *hour_text, int baseline_y);
+                             const char *hour_text, int baseline_y,
+                             int total_width);
 
 // Small text (date, weather, centre complications), with the ink bottom at
 // baseline_y. `align_x` is the left/centre/right anchor.

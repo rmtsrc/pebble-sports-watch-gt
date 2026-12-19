@@ -27,7 +27,12 @@ static uint16_t s_cache_row_count;
 static uint16_t s_cache_row_x[STATIC_CACHE_MAX_ROWS];
 static uint16_t s_cache_row_len[STATIC_CACHE_MAX_ROWS];
 static uint16_t s_cache_row_off[STATIC_CACHE_MAX_ROWS];
+static uint8_t *s_cache_row_ptr[STATIC_CACHE_MAX_ROWS];
+static uint8_t *s_cache_fb_ptr;
+static int s_cache_fb_stride;
+static bool s_cache_circular;
 static bool s_static_cache_valid;
+static bool s_hour_only_update;
 
 static char s_cache_above[40];
 static char s_cache_below[40];
@@ -217,13 +222,18 @@ static bool alloc_static_cache(GBitmap *fb) {
     return false;
   }
   bool circular = gbitmap_get_format(fb) == GBitmapFormat8BitCircular;
+  s_cache_circular = circular;
+  s_cache_fb_ptr = circular ? NULL : gbitmap_get_data(fb);
+  s_cache_fb_stride = circular ? 0 : gbitmap_get_bytes_per_row(fb);
   uint32_t total = 0;
   s_cache_row_count = (uint16_t)h;
   for (int y = 0; y < h; y++) {
     uint16_t x0 = 0;
     uint16_t len = (uint16_t)w;
+    s_cache_row_ptr[y] = NULL;
     if (circular) {
       GBitmapDataRowInfo info = gbitmap_get_data_row_info(fb, (uint16_t)y);
+      s_cache_row_ptr[y] = info.data;
       int start = info.min_x < 0 ? 0 : info.min_x;
       int end = info.max_x >= w ? w - 1 : info.max_x;
       if (start <= end) {
@@ -283,12 +293,15 @@ static void cache_static_frame(Layer *layer, GContext *ctx) {
       uint16_t len = s_cache_row_len[y];
       if (!len) continue;
       GBitmapDataRowInfo info = gbitmap_get_data_row_info(fb, (uint16_t)y);
+      s_cache_row_ptr[y] = info.data;
       memcpy(s_static_cache + s_cache_row_off[y],
              info.data + s_cache_row_x[y], len);
     }
   } else {
     const uint8_t *src = gbitmap_get_data(fb);
     int src_row = gbitmap_get_bytes_per_row(fb);
+    s_cache_fb_ptr = (uint8_t *)src;
+    s_cache_fb_stride = src_row;
     int copy_w = src_row < w ? src_row : w;
     for (int y = 0; y < h; y++) {
       memcpy(s_static_cache + s_cache_row_off[y], src + y * src_row,
@@ -308,22 +321,25 @@ static bool blit_static_cache(GContext *ctx) {
   if (!fb) {
     return false;
   }
+  bool circular = gbitmap_get_format(fb) == GBitmapFormat8BitCircular;
+  if (circular != s_cache_circular) {
+    graphics_release_frame_buffer(ctx, fb);
+    return false;
+  }
   int h = s_cache_row_count;
-  if (gbitmap_get_format(fb) == GBitmapFormat8BitCircular) {
+  if (circular) {
     for (int y = 0; y < h; y++) {
       uint16_t len = s_cache_row_len[y];
       if (!len) continue;
-      GBitmapDataRowInfo info = gbitmap_get_data_row_info(fb, (uint16_t)y);
-      memcpy(info.data + s_cache_row_x[y], s_static_cache + s_cache_row_off[y],
-             len);
+      memcpy(s_cache_row_ptr[y] + s_cache_row_x[y],
+             s_static_cache + s_cache_row_off[y], len);
     }
   } else {
-    uint8_t *dst = gbitmap_get_data(fb);
-    int dst_row = gbitmap_get_bytes_per_row(fb);
+    int dst_row = s_cache_fb_stride;
     for (int y = 0; y < h; y++) {
       uint16_t len = s_cache_row_len[y];
       if (!len) continue;
-      memcpy(dst + y * dst_row + s_cache_row_x[y],
+      memcpy(s_cache_fb_ptr + y * dst_row + s_cache_row_x[y],
              s_static_cache + s_cache_row_off[y], len);
     }
   }
@@ -331,11 +347,19 @@ static bool blit_static_cache(GContext *ctx) {
   return true;
 }
 static void face_update_proc(Layer *layer, GContext *ctx) {
-  bool blitted = false;
-  if (s_static_cache_valid && s_static_cache) {
-    blitted = blit_static_cache(ctx);
+  bool redrawn = false;
+  if (s_hour_only_update) {
+    s_hour_only_update = false;
+    if (s_static_cache && s_static_cache_size && blit_static_cache(ctx)) {
+      face_draw_hours(ctx, &s_now);
+      cache_static_frame(layer, ctx);
+      redrawn = true;
+    }
   }
-  if (!blitted) {
+  if (!redrawn && s_static_cache_valid && s_static_cache) {
+    redrawn = blit_static_cache(ctx);
+  }
+  if (!redrawn) {
     face_draw_static(ctx, &s_now, s_quiet);
     cache_static_frame(layer, ctx);
   }
@@ -344,6 +368,7 @@ static void face_update_proc(Layer *layer, GContext *ctx) {
 
 static void redraw_all(void) {
   s_static_cache_valid = false;
+  s_hour_only_update = false;
   if (s_face_layer) {
     layer_mark_dirty(s_face_layer);
   }
@@ -381,7 +406,14 @@ static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   // here when the hour/date, Quiet Time or a visible value changed.
   mark_minutes();
   if (hour_changed || date_changed || quiet_changed || dynamic_changed) {
+    s_hour_only_update = hour_changed && !date_changed && !quiet_changed &&
+                         !dynamic_changed &&
+                         g_settings.style == WATCH_STYLE_BIG_HOUR &&
+                         s_static_cache_valid && s_static_cache &&
+                         s_static_cache_size > 0;
     mark_static();
+  } else {
+    s_hour_only_update = false;
   }
   if (quiet_changed) {
     send_subscription_state();
@@ -449,9 +481,6 @@ static void send_subscription_state(void) {
                    needs.weather ? needs.weather_fields : 0);
   dict_write_int32(iter, MESSAGE_KEY_NeedUnits, needs.units ? 1 : 0);
   dict_write_int32(iter, MESSAGE_KEY_NeedPhone, needs.phone ? 1 : 0);
-  if (needs.weather || needs.units || needs.phone) {
-    dict_write_int32(iter, MESSAGE_KEY_WeatherRequest, 1);
-  }
   app_message_outbox_send();
 }
 
@@ -637,6 +666,7 @@ static void window_load(Window *window) {
   layer_add_child(root, s_face_layer);
 
   s_static_cache_valid = false;
+  s_hour_only_update = false;
 
   s_quiet = quiet_time_is_active();
   s_cache_valid = false;
@@ -658,6 +688,8 @@ static void window_unload(Window *window) {
   s_static_cache_size = 0;
   s_cache_row_count = 0;
   s_static_cache_valid = false;
+  s_hour_only_update = false;
+  s_cache_fb_ptr = NULL;
 }
 
 static void init(void) {
@@ -689,8 +721,8 @@ static void init(void) {
   app_message_register_inbox_dropped(inbox_dropped);
   app_message_register_outbox_failed(outbox_failed);
   app_message_open(512, 512);
-
-  send_subscription_state();
+  // PebbleKit JS requests the subscription state once it is ready, so there
+  // is no need to send an early copy that is normally dropped.
 }
 
 static void deinit(void) {
