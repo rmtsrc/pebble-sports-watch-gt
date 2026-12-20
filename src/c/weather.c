@@ -21,12 +21,10 @@ static void weather_reset(void) {
 
 void weather_load(void) {
   weather_reset();
-  if (persist_exists(WEATHER_PERSIST_KEY)) {
-    WeatherData stored;
-    int size = persist_read_data(WEATHER_PERSIST_KEY, &stored, sizeof(stored));
-    if (size == (int)sizeof(stored) && stored.version == 6) {
-      g_weather = stored;
-    }
+  WeatherData stored;
+  int size = persist_read_data(WEATHER_PERSIST_KEY, &stored, sizeof(stored));
+  if (size == (int)sizeof(stored) && stored.version == 6) {
+    g_weather = stored;
   }
 }
 

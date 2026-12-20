@@ -167,7 +167,7 @@ static void draw_minutes(GContext *ctx, struct tm *now, GPoint origin) {
   char minutes[4];
   snprintf(minutes, sizeof(minutes), "%02d", now->tm_min);
   font_draw_minutes(ctx, minutes, MINUTE_RIGHT - origin.x,
-                      MINUTE_BASELINE - origin.y, settings_text_color());
+                    MINUTE_BASELINE - origin.y, settings_text_color());
 }
 
 static void draw_digital_time(GContext *ctx, struct tm *now, GPoint origin) {
@@ -187,7 +187,7 @@ static void draw_digital_time(GContext *ctx, struct tm *now, GPoint origin) {
   int width = font_draw_digital_time(ctx, time, baseline,
                                      settings_text_color());
   if (g_settings.hatch_hours) {
-    font_draw_digital_hatch(ctx, time, hour, baseline);
+    font_draw_digital_hatch(ctx, time, hour, baseline, width);
   }
   draw_disconnected_dot(ctx, width, 4, CY);
 }
@@ -204,14 +204,32 @@ static GPoint hand_local_to_screen(int32_t sin_a, int32_t cos_a,
   return GPoint(x, y);
 }
 
-static void draw_hand_hatch(GContext *ctx, int32_t sin_a, int32_t cos_a,
-                            int32_t length, int32_t shoulder,
-                            int32_t base_half, int32_t max_half,
-                            GPoint origin) {
+#define HAND_HATCH_MAX_SEGMENTS 32
+typedef struct {
+  float along_a, lateral_a, along_b, lateral_b;
+} HandHatchSegment;
+
+typedef struct {
+  int32_t length, shoulder, base_half, max_half;
+  int count;
+  bool valid;
+  HandHatchSegment segments[HAND_HATCH_MAX_SEGMENTS];
+} HandHatchCache;
+
+static HandHatchCache s_hand_hatch_cache;
+
+static void build_hand_hatch_cache(int32_t length, int32_t shoulder,
+                                   int32_t base_half, int32_t max_half) {
+  HandHatchCache *cache = &s_hand_hatch_cache;
+  cache->length = length;
+  cache->shoulder = shoulder;
+  cache->base_half = base_half;
+  cache->max_half = max_half;
+  cache->count = 0;
+  cache->valid = true;
+
   float along[5] = {0, shoulder, length, shoulder, 0};
   float lateral[5] = {-base_half, -max_half, 0, max_half, base_half};
-  graphics_context_set_stroke_color(ctx, GColorBlack);
-  graphics_context_set_stroke_width(ctx, 1);
   for (float offset = -length - 2.0f; offset <= max_half + 2.0f;
        offset += 8.0f) {
     float hits[4][2];
@@ -243,12 +261,37 @@ static void draw_hand_hatch(GContext *ctx, int32_t sin_a, int32_t cos_a,
       }
     }
     for (int i = 0; i + 1 < count; i += 2) {
-      GPoint a = hand_local_to_screen(sin_a, cos_a, hits[i][0],
-                                      hits[i][1], origin);
-      GPoint b = hand_local_to_screen(sin_a, cos_a, hits[i + 1][0],
-                                      hits[i + 1][1], origin);
-      graphics_draw_line(ctx, a, b);
+      if (cache->count >= HAND_HATCH_MAX_SEGMENTS) {
+        return;
+      }
+      HandHatchSegment *seg = &cache->segments[cache->count++];
+      seg->along_a = hits[i][0];
+      seg->lateral_a = hits[i][1];
+      seg->along_b = hits[i + 1][0];
+      seg->lateral_b = hits[i + 1][1];
     }
+  }
+}
+
+static void draw_hand_hatch(GContext *ctx, int32_t sin_a, int32_t cos_a,
+                            int32_t length, int32_t shoulder,
+                            int32_t base_half, int32_t max_half,
+                            GPoint origin) {
+  HandHatchCache *cache = &s_hand_hatch_cache;
+  if (!cache->valid || cache->length != length ||
+      cache->shoulder != shoulder || cache->base_half != base_half ||
+      cache->max_half != max_half) {
+    build_hand_hatch_cache(length, shoulder, base_half, max_half);
+  }
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_context_set_stroke_width(ctx, 1);
+  for (int i = 0; i < cache->count; i++) {
+    const HandHatchSegment *seg = &cache->segments[i];
+    GPoint a = hand_local_to_screen(sin_a, cos_a, seg->along_a,
+                                    seg->lateral_a, origin);
+    GPoint b = hand_local_to_screen(sin_a, cos_a, seg->along_b,
+                                    seg->lateral_b, origin);
+    graphics_draw_line(ctx, a, b);
   }
 }
 
@@ -452,6 +495,16 @@ void face_draw_static(GContext *ctx, struct tm *now, bool quiet) {
   if (!quiet && g_settings.below != COMP_TIME) {
     draw_below(ctx, now);
   }
+}
+
+void face_draw_hours(GContext *ctx, struct tm *now) {
+  // This rectangle covers the large hour glyphs and their hatch for every
+  // digit combination while staying inside the ring/ticks and clear of the
+  // date, centre complications and bezel labels.
+  graphics_context_set_antialiased(ctx, true);
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(45, 76, 170, 92), 0, GCornerNone);
+  draw_hours(ctx, now);
 }
 
 void face_draw_minutes(GContext *ctx, struct tm *now, GPoint origin,
