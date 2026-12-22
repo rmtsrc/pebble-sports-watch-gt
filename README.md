@@ -15,6 +15,11 @@ A feature-packed Pebble Round 2 (`gabbro`) watchface with three clock styles, cu
   </tr>
 </table>
 
+## Install
+
+* [Pebble Official Appstore](https://apps.repebble.com/6b1de2bfa7ef7a000aa81173)
+* [Rebble Appstore](https://apps.rebble.io/en_US/application/6b1de2bfa7ef7a000aa81173)
+
 ## Features
 
 - **Three time styles**, following the watch's 12-/24-hour format:
